@@ -508,6 +508,27 @@ def _add_periods(ds):
         d["periods"] = got.get((d["po_no"], d["part"]), [])
 
 
+def price_dates():
+    """Every day a TAFE PO price starts (the PO's price blocks), newest first, with how many PO lines change
+    price that day: [['2026-08-01', 412], ['2026-04-01', 980], ...]. Kept until the POs change."""
+    from ..services.cache import cached
+
+    def build():
+        n = {}
+        for r in rows("SELECT blocks FROM po_items WHERE blocks IS NOT NULL AND blocks != ''"):
+            try:
+                for p in price_periods(json.loads(r["blocks"] or "[]")):
+                    if p["from"] and p["from"] < "9999":
+                        n[p["from"]] = n.get(p["from"], 0) + 1
+            except Exception:  # noqa: BLE001
+                continue
+        return sorted(([d, c] for d, c in n.items()), reverse=True)
+    try:
+        return cached("drinv.price_dates", ("po_items",), build)
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def set_price_date(ids, price_date):
     """Price date for many invoices at once ('' = the invoice date again)."""
     n = 0
@@ -554,7 +575,8 @@ def listing(status=""):
     for d in ds:
         d["pack"] = parse_remarks(d.get("remarks"))
     cnt = {r["status"]: r["n"] for r in rows("SELECT status, COUNT(*) n FROM drinv_drafts GROUP BY status")}
-    return dict(drafts=ds, counts=cnt, next_no=next_number(), config=public_config(), history=history_log())
+    return dict(drafts=ds, counts=cnt, next_no=next_number(), config=public_config(), history=history_log(),
+                price_dates=price_dates())
 
 
 def public_config():

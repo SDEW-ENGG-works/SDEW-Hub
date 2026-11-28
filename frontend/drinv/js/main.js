@@ -15,6 +15,7 @@ async function loadDrafts(recheck = false) {
     const sn = document.getElementById('start-no');
     if (!sn.value || recheck) sn.value = DI.data.next_no || '';
     renderConfig(DI.data.config);
+    renderPriceDates(DI.data.price_dates || []);
     render();
     renderHistory();
     if (recheck) showToast('Checked again against Tally and the PO data', 'success');
@@ -652,3 +653,18 @@ document.addEventListener('keydown', e => {
     next.focus();              // leaving the box saves it (its change event), once
     next.select();
 });
+
+// "PO price as on": the days a PO price starts, from the TAFE POs (newest first) - pick one to fill the date
+function renderPriceDates(list) {
+    const dmyDots = iso => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
+    const opts = '<option value="">PO price dates…</option>' +
+        list.map(([d, n]) => `<option value="${esc(d)}">${dmyDots(d)} (${n} PO line${n > 1 ? 's' : ''})</option>`).join('') +
+        '<option value="-">Invoice date (clear)</option>';
+    document.querySelectorAll('select.pd-pick').forEach(sel => { sel.innerHTML = opts; });
+}
+
+function pickPriceDate(sel) {
+    const box = document.getElementById(sel.dataset.for);
+    if (box && sel.value) box.value = sel.value === '-' ? '' : sel.value;
+    sel.value = '';
+}
