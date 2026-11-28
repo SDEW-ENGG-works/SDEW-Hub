@@ -87,3 +87,9 @@
 /* DR number: easy to spot */
 #di-table .di-dr { background: #fef08a; color: #713f12; font-weight: 600; font-size: .72rem; padding: 0 .3rem;
     border-radius: 3px; white-space: nowrap; }
+
+/* date boxes and the "PO dates" pick list: their own size, not the whole row */
+.di-row input[type=date] { width: 165px; flex: 0 0 auto; }
+select.pd-pick { width: auto !important; max-width: 230px; flex: 0 0 auto !important; padding: .3rem .4rem;
+    border: 1px solid #cbd5e1; border-radius: 8px; font-size: .78rem; background: #fff; }
+.di-row .di-small { flex: 1 1 100%; }

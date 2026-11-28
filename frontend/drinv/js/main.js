@@ -15,7 +15,7 @@ async function loadDrafts(recheck = false) {
     const sn = document.getElementById('start-no');
     if (!sn.value || recheck) sn.value = DI.data.next_no || '';
     renderConfig(DI.data.config);
-    renderPriceDates(DI.data.price_dates || []);
+    renderPriceDates(DI.data.price_dates || [], DI.data.po_dates || []);
     render();
     renderHistory();
     if (recheck) showToast('Checked again against Tally and the PO data', 'success');
@@ -655,11 +655,14 @@ document.addEventListener('keydown', e => {
 });
 
 // "PO price as on": the days a PO price starts, from the TAFE POs (newest first) - pick one to fill the date
-function renderPriceDates(list) {
+function renderPriceDates(list, pos) {
     const dmyDots = iso => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
-    const opts = '<option value="">PO price dates…</option>' +
+    const opts = '<option value="">PO dates…</option>' +
+        (pos.length ? '<optgroup label="PO date">' + pos.map(([po, d]) =>
+            `<option value="${esc(d)}">${dmyDots(d)} · PO ${esc(po)}</option>`).join('') + '</optgroup>' : '') +
+        '<optgroup label="Price valid from">' +
         list.map(([d, n]) => `<option value="${esc(d)}">${dmyDots(d)} (${n} PO line${n > 1 ? 's' : ''})</option>`).join('') +
-        '<option value="-">Invoice date (clear)</option>';
+        '</optgroup><option value="-">Invoice date (clear)</option>';
     document.querySelectorAll('select.pd-pick').forEach(sel => { sel.innerHTML = opts; });
 }
 

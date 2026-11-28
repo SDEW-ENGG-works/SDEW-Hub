@@ -529,6 +529,27 @@ def price_dates():
         return []
 
 
+def po_dates(ds=()):
+    """The date of each PO the invoices here are on - the date printed on the PO (1030000676 / 01.07.2017, the
+    same date Tally's order date gets): [['1030000676', '2017-07-01'], ...]."""
+    pos = sorted({d.get("po_no") for d in ds if d.get("po_no")} | set(PO_ORDER_DATE))
+    out = []
+    try:
+        got = {r["po_no"]: r["po_date"] for r in rows(
+            f"SELECT po_no, po_date FROM po_headers WHERE po_no IN ({','.join('?' * len(pos))})", tuple(pos))} if pos else {}
+    except Exception:  # noqa: BLE001
+        got = {}
+    for po in pos:
+        if PO_ORDER_DATE.get(po):
+            d = PO_ORDER_DATE[po]
+            out.append([po, f"{d[:4]}-{d[4:6]}-{d[6:]}"])
+            continue
+        m = re.match(r"(\d\d)\.(\d\d)\.(\d{4})", got.get(po) or "")
+        if m:
+            out.append([po, f"{m.group(3)}-{m.group(2)}-{m.group(1)}"])
+    return out
+
+
 def set_price_date(ids, price_date):
     """Price date for many invoices at once ('' = the invoice date again)."""
     n = 0
@@ -576,7 +597,7 @@ def listing(status=""):
         d["pack"] = parse_remarks(d.get("remarks"))
     cnt = {r["status"]: r["n"] for r in rows("SELECT status, COUNT(*) n FROM drinv_drafts GROUP BY status")}
     return dict(drafts=ds, counts=cnt, next_no=next_number(), config=public_config(), history=history_log(),
-                price_dates=price_dates())
+                price_dates=price_dates(), po_dates=po_dates(ds))
 
 
 def public_config():
