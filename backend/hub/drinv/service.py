@@ -581,6 +581,8 @@ def update(did, patch):
             if k in ("qty", "pieces", "packages", "rate", "gst_rate"):
                 v = float(v) if str(v).strip() not in ("", "None") else None
             d[k] = v.strip() if isinstance(v, str) else v
+    if patch.get("item_name"):                    # typed with other spaces / case: keep Tally's own spelling
+        d["item_name"] = tally_item(d["item_name"], d.get("part"))
     if "price_date" in patch:
         d["price_date"] = (patch.get("price_date") or "").strip() or None
     on = d.get("price_date") or d["inv_date"]             # the day whose PO price is used
@@ -679,7 +681,40 @@ def remove(ids):
 
 # ---------------------------------------------------------------- Tally
 def _x(s):
-    return html.escape(str(s if s is not None else ""), quote=False)
+    # tabs / line breaks as character references: Tally reads a plain tab in the XML as a space, so a stock item
+    # named '1887A01101 - <tab>ASSY   SUCTION PIPE' was not found ("Stock Item ... does not exist")
+    return (html.escape(str(s if s is not None else ""), quote=False)
+            .replace("\t", "&#9;").replace("\r", "&#13;").replace("\n", "&#10;"))
+
+
+def _squash(name):
+    """A name to compare with: no spaces or tabs at all, upper case ('1887A01101 - ASSY SUCTION PIPE' ==
+    '1887A01101 -\tASSY   SUCTION PIPE')."""
+    return re.sub(r"\s+", "", str(name or "")).upper()
+
+
+def tally_item(name, part=""):
+    """Tally's own spelling of a stock item: the name as it is in Tally (from its invoices and stock list),
+    matched without spaces and case, so extra / missing spaces or tabs never make Tally refuse the invoice.
+    The name as given when Tally has no such item."""
+    key = _squash(name)
+    if not key:
+        return name
+    pk = (part or str(name).split("-")[0]).strip().upper()
+    cands = []
+    try:
+        if pk:
+            cands += [r["item_name"] for r in rows(
+                "SELECT item_name, MAX(inv_key) k FROM gp_tally_lines WHERE part=? GROUP BY item_name ORDER BY k DESC",
+                (pk,))]
+            cands += [r["item"] for r in rows("SELECT DISTINCT item FROM gp_tally_stock WHERE item LIKE ?",
+                                              (pk + "%",))]
+    except Exception:  # noqa: BLE001 - no Tally copy yet: send the name as it is
+        return name
+    for c in cands:
+        if c and _squash(c) == key:
+            return c
+    return name
 
 
 def _tdate(iso):
@@ -910,7 +945,7 @@ def voucher_xml(d, cfg=None):
 {udf}{party_led}
 <BILLALLOCATIONS.LIST><NAME>{_x(d['inv_no'])}</NAME><BILLTYPE>New Ref</BILLTYPE><AMOUNT>{-total:.2f}</AMOUNT></BILLALLOCATIONS.LIST>
 </LEDGERENTRIES.LIST>
-<ALLINVENTORYENTRIES.LIST><STOCKITEMNAME>{_x(d['item_name'])}</STOCKITEMNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+<ALLINVENTORYENTRIES.LIST><STOCKITEMNAME>{_x(tally_item(d['item_name'], d.get('part')))}</STOCKITEMNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
 <ISLASTDEEMEDPOSITIVE>No</ISLASTDEEMEDPOSITIVE>
 <RATE>{d['rate']:.2f}/{unit}</RATE><AMOUNT>{amt:.2f}</AMOUNT><ACTUALQTY>{qty}</ACTUALQTY><BILLEDQTY>{qty}</BILLEDQTY>
 {item_udf}{batch}
