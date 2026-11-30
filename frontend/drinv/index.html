@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
     <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
     <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
-    <link rel="stylesheet" href="css/40-drinv.css?v=a3d2a55bb7">
+    <link rel="stylesheet" href="css/40-drinv.css?v=89f86effbd">
     <link rel="stylesheet" href="/css/hub.css?v=37c6e7d030">
     <script src="/js/hubbar.js?v=8a6ce7fedc"></script>
 </head>
@@ -66,6 +66,8 @@
                     <div class="di-row"><label for="inv-date">Invoice date</label><input type="date" id="inv-date">
                         <label for="price-date">PO price as on</label><input type="date" id="price-date">
                         <select class="pd-pick" data-for="price-date" onchange="pickPriceDate(this)" title="Days a PO price starts (from the TAFE POs)"></select>
+                        <label for="up-po">PO number</label><input type="text" id="up-po" class="ro-box" disabled placeholder="from the PO" style="width:120px">
+                        <label for="up-po-date">PO date</label><input type="date" id="up-po-date" class="ro-box" disabled>
                         <span class="di-small">leave empty to use the PO price valid on the invoice date; pick an earlier day for the
                             price before a revision (e.g. 31-07-2026 for the old price). Each invoice can be changed in the list.</span></div>
                     <label class="dropzone compact">
@@ -181,7 +183,7 @@
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
-    <script src="js/main.js?v=559425382e"></script>
+    <script src="js/main.js?v=72715b1fab"></script>
 </body>
 
 </html>

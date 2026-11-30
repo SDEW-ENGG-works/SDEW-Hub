@@ -476,7 +476,7 @@ def add_pdf(name, data, inv_date=None, price_date=None):
     made_rows = [snap(r) for r in rows(f"SELECT * FROM drinv_drafts WHERE dr_no IN ({','.join('?' * len(lines))})",
                                        tuple(x["dr_no"] for x in lines))]
     log_event("Uploaded DR", f"{name}: {msg}", [f"DR {x['dr_no']} {x['part']}" for x in lines], made_rows)
-    return dict(message=msg, made=made, skipped=skipped)
+    return dict(message=msg, made=made, skipped=skipped, po_no=lines[0].get("order_no") or "")
 
 
 def price_periods(blocks):

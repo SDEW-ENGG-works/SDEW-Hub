@@ -294,7 +294,7 @@ async function uploadDRs(files) {
     const box = document.getElementById('upload-msgs');
     box.innerHTML = '';
     const date = document.getElementById('inv-date').value || todayIso();
-    let ok = 0, bad = 0;
+    let ok = 0, bad = 0, lastPo = '';
     for (const f of [...files]) {
         const row = document.createElement('div');
         row.className = 'upload-row';
@@ -306,6 +306,7 @@ async function uploadDRs(files) {
             row.querySelector('.status-badge').className = 'status-badge active';
             row.querySelector('.status-badge').textContent = 'OK';
             row.querySelector('.msg').textContent = r.message;
+            if (r.po_no) lastPo = r.po_no;
             ok++;
         } catch (e) {
             row.classList.add('err');
@@ -317,7 +318,11 @@ async function uploadDRs(files) {
     }
     showToast(`${ok} DR file(s) read${bad ? `, ${bad} not read` : ''}`, bad ? 'danger' : 'success');
     DI.filter = 'open';
-    loadDrafts();
+    await loadDrafts();
+    if (lastPo) {                     // the PO of the DRs just read, with its date
+        const hit = (DI.poDates || []).find(x => x[0] === lastPo);
+        showPo(lastPo, hit ? hit[1] : '');
+    }
 }
 
 async function giveNumbers() {
@@ -659,15 +664,30 @@ function renderPriceDates(list, pos) {
     const dmyDots = iso => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
     const opts = '<option value="">PO dates…</option>' +
         (pos.length ? '<optgroup label="PO date">' + pos.map(([po, d]) =>
-            `<option value="${esc(d)}">${dmyDots(d)} · PO ${esc(po)}</option>`).join('') + '</optgroup>' : '') +
+            `<option value="${esc(d)}" data-po="${esc(po)}">${dmyDots(d)} · PO ${esc(po)}</option>`).join('') + '</optgroup>' : '') +
         '<optgroup label="Price valid from">' +
         list.map(([d, n]) => `<option value="${esc(d)}">${dmyDots(d)} (${n} PO line${n > 1 ? 's' : ''})</option>`).join('') +
         '</optgroup><option value="-">Invoice date (clear)</option>';
+    DI.poDates = pos;
+    // PO number / date boxes: filled by themselves - the PO of the invoices here (the most used one)
+    if (!document.getElementById('up-po').value && pos.length) {
+        const cnt = {};
+        (DI.data.drafts || []).forEach(d => { if (d.po_no) cnt[d.po_no] = (cnt[d.po_no] || 0) + 1; });
+        const best = pos.slice().sort((a, b) => (cnt[b[0]] || 0) - (cnt[a[0]] || 0))[0];
+        showPo(best[0], best[1]);
+    }
     document.querySelectorAll('select.pd-pick').forEach(sel => { sel.innerHTML = opts; });
+}
+
+function showPo(po, iso) {
+    document.getElementById('up-po').value = po || '';
+    document.getElementById('up-po-date').value = iso || '';
 }
 
 function pickPriceDate(sel) {
     const box = document.getElementById(sel.dataset.for);
     if (box && sel.value) box.value = sel.value === '-' ? '' : sel.value;
+    const opt = sel.selectedOptions[0];
+    if (opt && opt.dataset.po) showPo(opt.dataset.po, opt.value);      // a PO's date: its number and date too
     sel.value = '';
 }
