@@ -9,6 +9,7 @@
   /api/pay/...                           Payments (payment marking + sales GRN marking)
   /api/masters/...                       Masters: TAFE Channel sync (8 am / 9 pm), PO master
   /api/drinv/...                         DR -> Invoice: drafts from Delivery Requests, sent to Tally
+  /api/drs/...                           Pending DRs: TAFE Channel DR Itemwise Report, last 90 days
 """
 from . import admin, hub, login, masters  # noqa: F401
 from ..supp import handlers as _supp  # noqa: F401
@@ -18,3 +19,4 @@ from ..grin import handlers as _grin  # noqa: F401
 from ..pay import handlers as _pay  # noqa: F401
 from ..pocheck import handlers as _pocheck  # noqa: F401
 from ..drinv import handlers as _drinv  # noqa: F401
+from ..drs import handlers as _drs  # noqa: F401

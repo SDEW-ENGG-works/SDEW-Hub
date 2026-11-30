@@ -1,0 +1,52 @@
+"""Pending DRs API.
+
+  GET  /api/drs/summary     summary per plant (pending DRs, quantity, by status / age / part) and the pending lines
+  POST /api/drs/refresh     fetch from TAFE Channel now; body {"done": [...]} carries on where the last call stopped
+  GET  /api/drs/export      the pending lines as CSV
+"""
+import csv
+import io
+
+from . import Response, route, service
+from .. import config
+from ..http import ApiError
+
+
+@route("GET", r"/api/summary")
+def summary(req):
+    d = service.summary()
+    return dict(d, stale=service.is_stale())
+
+
+@route("POST", r"/api/refresh")
+def refresh(req):
+    b = req.json if req._body_bytes else {}
+    lines = []
+    try:
+        r = service.refresh(budget=150 if config.ON_VERCEL else None, done=(b or {}).get("done"),
+                            log=lambda m: lines.append(m))
+    except Exception as e:  # noqa: BLE001
+        raise ApiError(str(e))
+    try:
+        from ..db import log as activity
+        if not r.get("more"):
+            activity("drs", "Pending DRs fetched", f"{r['rows']} DR lines from TAFE Channel")
+    except Exception:  # noqa: BLE001
+        pass
+    return dict(r, log=lines)
+
+
+@route("GET", r"/api/export")
+def export(req):
+    d = service.summary()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Plant", "DR No", "Issue Date", "Issue Time", "PO", "Part", "Part Name", "Bin/Box", "Units",
+                "Unit Size", "Quantity", "DR Status", "Delivery Type", "Arrival", "Age (days)"])
+    for r in d["pending"]:
+        w.writerow([r["plant"], r["dr_no"], r["issue_date"], r["issue_time"], r["order_no"], r["part"], r["part_name"],
+                    r["bin"], r["req_units"], r["unit_size"], r["qty"], r["status"], r["delivery_type"], r["arrival"],
+                    r["age"]])
+    resp = Response(buf.getvalue().encode("utf-8-sig"), content_type="text/csv; charset=utf-8")
+    resp.headers["Content-Disposition"] = 'attachment; filename="Pending_DRs.csv"'
+    return resp

@@ -1,0 +1,204 @@
+"""Pending DRs: TAFE Channel's DR Itemwise Report (last 90 days, MDU + DBR) stored in tafe_drs, and the summary."""
+import time
+from datetime import date, datetime, timedelta
+
+from ..db import get_db, get_setting, rows, set_setting
+
+DAYS = 90
+SLICE = 30                     # TAFE allows 31 days per search: 90 days = 3 searches per plant
+PLANTS = ("MDU", "DBR")
+CODE_PLANT = {"1000": "MDU", "1030": "DBR"}
+PENDING = ("OPEN", "PENDING FOR INVOICE UPDATION", "PENDING FOR LR UPDATION")
+STALE_HOURS = 3                # the page fetches by itself when the data is older than this
+
+COLS = {                       # report column -> our column
+    "Delivery Request Number": "dr_no", "Issue Date": "issue_date", "Issue Time": "issue_time",
+    "Order Number": "order_no", "PO Line Item No": "po_line", "Part Number": "part", "Part Name": "part_name",
+    "Type of Bin/Box": "bin", "Request(Units)": "req_units", "Unit Size": "unit_size", "Quantity": "qty",
+    "Invoice Qty.": "inv_qty", "Balance Qty.": "bal_qty", "Reason For Gap": "gap_reason", "DR Status": "status",
+    "Delivery Type": "delivery_type", "Departure Date": "departure", "Arrival Date": "arrival",
+    "DR Closed Date": "closed_on", "Plant": "plant_code",
+}
+NUMS = ("req_units", "unit_size", "qty", "inv_qty", "bal_qty")
+DATES = ("issue_date", "departure", "arrival", "closed_on")
+
+
+def _iso(v):
+    s = str(v or "").strip()
+    for f in ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s[:10], f).date().isoformat()
+        except ValueError:
+            pass
+    return s or None
+
+
+def _num(v):
+    try:
+        return float(str(v).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _txt(v):
+    s = str(v if v is not None else "").strip()
+    return s[:-2] if s.endswith(".0") and s[:-2].isdigit() else s
+
+
+def parse(data):
+    """The report's .xls -> list of dict rows (our column names)."""
+    import xlrd
+    book = xlrd.open_workbook(file_contents=data)
+    sh = book.sheet_by_index(0)
+    head = [str(h).strip() for h in sh.row_values(0)]
+    idx = {COLS[h]: i for i, h in enumerate(head) if h in COLS}
+    if "dr_no" not in idx or "status" not in idx:
+        raise ValueError("Not the DR Itemwise Report (no Delivery Request Number / DR Status column)")
+    out = []
+    for r in range(1, sh.nrows):
+        v = sh.row_values(r)
+        d = {k: v[i] if i < len(v) else "" for k, i in idx.items()}
+        d = {k: (_num(x) if k in NUMS else _iso(x) if k in DATES else _txt(x)) for k, x in d.items()}
+        if not d.get("dr_no"):
+            continue
+        d["status"] = (d.get("status") or "").upper()
+        d["part"] = (d.get("part") or "").upper()
+        out.append(d)
+    return out
+
+
+def store(plant, d1, d2, data_rows):
+    """Replaces the plant's DRs issued d1..d2 with these rows."""
+    con = get_db()
+    now = datetime.now().isoformat(timespec="seconds")
+    con.execute("DELETE FROM tafe_drs WHERE plant=? AND issue_date>=? AND issue_date<=?",
+                (plant, d1.isoformat(), d2.isoformat()))
+    cols = ["dr_no", "part", "plant", "issue_date", "issue_time", "order_no", "po_line", "part_name", "bin",
+            "req_units", "unit_size", "qty", "inv_qty", "bal_qty", "gap_reason", "status", "delivery_type",
+            "departure", "arrival", "closed_on", "fetched_at"]
+    seen = set()
+    batch = []
+    for r in data_rows:
+        key = (r["dr_no"], r.get("part") or "")
+        if key in seen:
+            continue
+        seen.add(key)
+        r = dict(r, plant=CODE_PLANT.get(r.get("plant_code") or "", plant), fetched_at=now)
+        batch.append(tuple(r.get(c) for c in cols))
+    if batch:
+        con.executemany(f"INSERT OR REPLACE INTO tafe_drs({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
+                        batch)
+    con.commit()
+    return len(batch)
+
+
+def slices(today=None):
+    """[(plant, d1, d2)] for the last 90 days, newest first, each 30 days."""
+    t = today or date.today()
+    out = []
+    for plant in PLANTS:
+        end = t
+        for _ in range(DAYS // SLICE):
+            start = end - timedelta(days=SLICE - 1)
+            out.append((plant, start, end))
+            end = start - timedelta(days=1)
+    return out
+
+
+def refresh(budget=None, done=None, log=print, session=None):
+    """Fetch every slice not done yet (all of them, or until budget seconds pass). -> dict(ok, more, done, rows)."""
+    from . import portal
+    t0 = time.time()
+    done = list(done or [])
+    s = session or portal.login(_env())
+    n = 0
+    for plant, d1, d2 in slices():
+        key = f"{plant}:{d1.isoformat()}"
+        if key in done:
+            continue
+        if budget and time.time() - t0 > budget:
+            return dict(ok=True, more=True, done=done, rows=n)
+        log(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y}: asking TAFE Channel…")
+        got = portal.fetch(s, plant, d1, d2)
+        data_rows = parse(got[1]) if got else []
+        k = store(plant, d1, d2, data_rows)
+        n += k
+        log(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y}: {k} DR lines")
+        done.append(key)
+    cutoff = (date.today() - timedelta(days=DAYS - 1)).isoformat()
+    con = get_db()
+    con.execute("DELETE FROM tafe_drs WHERE issue_date < ?", (cutoff,))
+    con.commit()
+    set_setting("drs.fetched", datetime.now().isoformat(timespec="seconds"))
+    return dict(ok=True, more=False, done=done, rows=n)
+
+
+def _env():
+    from .. import config
+    return config.read_env()
+
+
+def _age(iso, today):
+    try:
+        return (today - date.fromisoformat(iso)).days
+    except (TypeError, ValueError):
+        return None
+
+
+def summary():
+    """Per plant: pending DR count, quantity, by status, by age, by part; and the pending lines."""
+    from ..services.cache import cached
+    return cached("drs.summary", ("tafe_drs",), _summary, extra=date.today().isoformat())
+
+
+def _summary():
+    today = date.today()
+    all_rows = rows("SELECT * FROM tafe_drs ORDER BY issue_date DESC, dr_no DESC")
+    plants = {}
+    pending = []
+    for r in all_rows:
+        p = plants.setdefault(r["plant"] or "?", dict(plant=r["plant"], drs=0, qty=0.0, pending=0, pending_qty=0.0,
+                                                       status={}, age={"0-7": 0, "8-15": 0, "16-30": 0, "31+": 0},
+                                                       oldest=None, parts={}))
+        p["drs"] += 1
+        p["qty"] += r["qty"] or 0
+        st = r["status"] or "?"
+        p["status"][st] = p["status"].get(st, 0) + 1
+        if st not in PENDING:
+            continue
+        q = r["qty"] or 0
+        age = _age(r["issue_date"], today)
+        p["pending"] += 1
+        p["pending_qty"] += q
+        if age is not None:
+            p["age"]["0-7" if age <= 7 else "8-15" if age <= 15 else "16-30" if age <= 30 else "31+"] += 1
+        if r["issue_date"] and (p["oldest"] is None or r["issue_date"] < p["oldest"]):
+            p["oldest"] = r["issue_date"]
+        pt = p["parts"].setdefault(r["part"], dict(part=r["part"], name=r["part_name"], drs=0, qty=0.0, oldest=None))
+        pt["drs"] += 1
+        pt["qty"] += q
+        if r["issue_date"] and (pt["oldest"] is None or r["issue_date"] < pt["oldest"]):
+            pt["oldest"] = r["issue_date"]
+        pending.append(dict(dr_no=r["dr_no"], plant=r["plant"], issue_date=r["issue_date"], issue_time=r["issue_time"],
+                            order_no=r["order_no"], part=r["part"], part_name=r["part_name"], bin=r["bin"],
+                            unit_size=r["unit_size"], req_units=r["req_units"], qty=r["qty"], status=st,
+                            delivery_type=r["delivery_type"], arrival=r["arrival"], age=age))
+    out = []
+    for k in PLANTS + tuple(x for x in plants if x not in PLANTS):
+        if k in plants:
+            p = plants[k]
+            p["parts"] = sorted(p["parts"].values(), key=lambda x: (-x["drs"], x["part"]))
+            out.append(p)
+    tot = dict(pending=sum(p["pending"] for p in out), pending_qty=sum(p["pending_qty"] for p in out),
+               drs=sum(p["drs"] for p in out))
+    return dict(plants=out, total=tot, pending=pending, statuses=list(PENDING), days=DAYS,
+                fetched=get_setting("drs.fetched"), stale_hours=STALE_HOURS,
+                since=(today - timedelta(days=DAYS - 1)).isoformat())
+
+
+def is_stale():
+    f = get_setting("drs.fetched")
+    try:
+        return not f or (datetime.now() - datetime.fromisoformat(f)).total_seconds() > STALE_HOURS * 3600
+    except ValueError:
+        return True

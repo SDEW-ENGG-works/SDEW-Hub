@@ -7,6 +7,7 @@
     notes     Debit / Credit Notes     the last 45 days
     balance   Account Balance-Outstanding (full)
     dqms      DQMS Batch Details Report (full)
+    drs       DR Itemwise Report (Pending DRs page), the last 90 days, MDU + DBR
   Tally invoices are NOT here: they come when Tally is connected (Tally bridge) or with Pull from Tally.
 
 Who runs it: the website (Vercel Cron calls /api/cron/masters every 5 minutes in the hours after 8 am and
@@ -30,9 +31,10 @@ from ..db import get_db, one, rows
 
 SLOTS = ((8, 0), (21, 0))            # India time
 WINDOW_MIN = 150                     # a slot's masters may still start this long after the slot time
-ORDER = ("po", "grin", "payments", "notes", "balance", "dqms")
+ORDER = ("po", "grin", "payments", "notes", "balance", "dqms", "drs")
 LABELS = dict(po="PO master (PO Details)", grin="GRIN (GRIN Details)", payments="Payments (Payment Details)",
-              notes="Debit / credit notes", balance="TAFE outstanding (Account Balance)", dqms="DQMS batch report")
+              notes="Debit / credit notes", balance="TAFE outstanding (Account Balance)", dqms="DQMS batch report",
+              drs="Pending DRs (DR Itemwise Report)")
 MAX_TRIES = 3
 MAX_PARTS = 8                        # a long master (notes, PO) may continue over this many calls
 RETRY_AFTER = 600                    # seconds after a failure
@@ -143,7 +145,15 @@ def run_dqms(ctx):
     return _status_result(st, (st.get("result") or {}).get("batches") or 0)
 
 
-RUNNERS = dict(po=run_po, grin=run_grin, payments=run_payments, notes=run_notes, balance=run_balance, dqms=run_dqms)
+def run_drs(ctx):
+    from ..drs import service as drs
+    res = drs.refresh(budget=BUDGET if config.ON_VERCEL else None, done=ctx.get("done"), log=ctx["log"])
+    return dict(ok=True, rows=res["rows"], more=res["more"], detail=dict(done=res["done"]),
+                message=f"{res['rows']} DR lines read (last {drs.DAYS} days, MDU + DBR)")
+
+
+RUNNERS = dict(po=run_po, grin=run_grin, payments=run_payments, notes=run_notes, balance=run_balance, dqms=run_dqms,
+               drs=run_drs)
 
 
 # ---------------------------------------------------------------- sync_runs

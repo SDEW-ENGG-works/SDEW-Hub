@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sri Durga Engg Works — Pending DRs</title>
+    <link rel="icon" href="/assets/favicon.svg?v=fd66ffa491">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/01-base.css?v=8fef5516b1">
+    <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
+    <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
+    <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
+    <link rel="stylesheet" href="css/40-drs.css?v=7c89d8e474">
+    <link rel="stylesheet" href="/css/hub.css?v=37c6e7d030">
+    <script src="/js/hubbar.js?v=e33d32273b"></script>
+</head>
+
+<body>
+    <div class="app-container">
+        <header class="navbar">
+            <div class="nav-brand">
+                <img class="brand-logo" src="assets/sdew-logo.jpg?v=3908bac85d" alt="Sri Durga Engg. Works" width="189" height="40">
+                <span class="brand-divider" aria-hidden="true"></span>
+                <span class="brand-subtitle">Pending DRs</span>
+            </div>
+        </header>
+
+        <section class="view-section active" id="drs-view">
+            <div class="section-header">
+                <div>
+                    <h2>Pending DRs</h2>
+                    <p class="section-desc">TAFE Channel &gt; DR Itemwise Report, the last 90 days, MDU and DBR, read by the hub by itself
+                        (with the other TAFE Channel data at 8 am and 9 pm, and whenever this page finds it older than 3 hours).
+                        Pending = Open, Pending for invoice updation or Pending for LR updation.</p>
+                </div>
+                <div class="header-actions">
+                    <button class="btn btn-secondary" onclick="downloadFile('/api/drs/export', this, 'Pending_DRs.csv')">Download CSV</button>
+                    <button class="btn btn-primary" id="btn-fetch" onclick="fetchNow()">Fetch now from TAFE Channel</button>
+                </div>
+            </div>
+            <div class="dr-when" id="dr-when"></div>
+            <div class="dr-log" id="dr-log" style="display:none"></div>
+
+            <div class="dr-cards" id="dr-cards"></div>
+
+            <div class="card">
+                <div class="dr-tools">
+                    <div class="dr-chips" id="dr-plant"></div>
+                    <div class="dr-chips" id="dr-status"></div>
+                    <div class="dr-chips" id="dr-view"></div>
+                    <input type="search" id="dr-q" placeholder="Find DR, part, name, PO…" oninput="DR.q=this.value;renderTable()">
+                </div>
+                <div class="table-wrapper"><table class="data-table compact" id="dr-table"></table></div>
+                <p class="hint" id="dr-foot"></p>
+            </div>
+        </section>
+    </div>
+    <div id="toast-container"></div>
+
+    <script src="js/core/utils.js?v=f0aeaaa393"></script>
+    <script src="js/main.js?v=a54f62fc40"></script>
+</body>
+
+</html>

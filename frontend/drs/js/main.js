@@ -1,0 +1,120 @@
+// Pending DRs: TAFE Channel's DR Itemwise Report (last 90 days, MDU + DBR), fetched by the hub.
+const DR = { data: null, plant: '', status: '', view: 'drs', q: '', busy: false };
+const ST = { 'OPEN': ['open', 'Open'], 'PENDING FOR INVOICE UPDATION': ['inv', 'Pending for invoice updation'],
+    'PENDING FOR LR UPDATION': ['lr', 'Pending for LR updation'] };
+const stb = s => { const x = ST[s] || ['grey', s]; return `<span class="dr-b ${x[0]}">${esc(x[1])}</span>`; };
+const q0 = n => (parseFloat(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+const ageCls = a => a == null ? '' : a <= 7 ? 'a-0' : a <= 15 ? 'a-1' : a <= 30 ? 'a-2' : 'a-3';
+
+async function load(auto = true) {
+    try { DR.data = await api('/api/drs/summary'); } catch (e) { return showToast(e.message, 'danger'); }
+    render();
+    if (auto && DR.data.stale && !DR.busy) fetchNow(true);
+}
+
+function render() {
+    const d = DR.data;
+    const f = d.fetched ? new Date(d.fetched) : null;
+    document.getElementById('dr-when').innerHTML = f
+        ? `Fetched from TAFE Channel <b>${esc(f.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}</b>
+           ${d.stale ? '<span class="old">· older than ' + d.stale_hours + ' hours</span>' : ''} · DRs issued ${dmy(d.since)} to today`
+        : 'Not fetched from TAFE Channel yet - press Fetch now.';
+    const card = (key, title, p) => {
+        const a = p.age || {}, tot = Object.values(a).reduce((x, y) => x + y, 0) || 1;
+        const sts = d.statuses.map(s => (p.status || {})[s] ? `${stb(s)}<b style="font-size:.78rem">${p.status[s]}</b>` : '').join(' ');
+        return `<div class="dr-card ${DR.plant === key ? 'on' : ''}" onclick="DR.plant='${key}';render()">
+            <h3>${title}</h3>
+            <div class="big">${p.pending || 0}<small>pending DRs</small></div>
+            <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs in 90 days${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}</div>
+            <div class="st">${sts || '<span class="muted">nothing pending</span>'}</div>
+            <div class="dr-age">${['0-7', '8-15', '16-30', '31+'].map((k, i) => `<span class="a${i}" style="width:${100 * (a[k] || 0) / tot}%" title="${k} days: ${a[k] || 0}"></span>`).join('')}</div>
+            <div class="dr-age-l"><span>0-7 d: ${a['0-7'] || 0}</span><span>8-15: ${a['8-15'] || 0}</span><span>16-30: ${a['16-30'] || 0}</span><span>31+: ${a['31+'] || 0}</span></div>
+        </div>`;
+    };
+    const by = Object.fromEntries(d.plants.map(p => [p.plant, p]));
+    const all = { pending: d.total.pending, pending_qty: d.total.pending_qty, drs: d.total.drs, status: {}, age: {} };
+    d.plants.forEach(p => {
+        Object.entries(p.status).forEach(([k, v]) => { all.status[k] = (all.status[k] || 0) + v; });
+        Object.entries(p.age).forEach(([k, v]) => { all.age[k] = (all.age[k] || 0) + v; });
+        if (p.oldest && (!all.oldest || p.oldest < all.oldest)) all.oldest = p.oldest;
+    });
+    document.getElementById('dr-cards').innerHTML = card('', 'Total (MDU + DBR)', all) +
+        card('MDU', 'MDU · Madurai K Patti 1000', by.MDU || {}) + card('DBR', 'DBR · Doddaballapur 1030', by.DBR || {});
+    const chips = (id, list, cur, set) => {
+        document.getElementById(id).innerHTML = list.map(([k, l, n]) =>
+            `<button class="dr-chip ${cur === k ? 'on' : ''}" onclick="${set}='${k}';render()">${esc(l)}${n != null ? ` <b>${n}</b>` : ''}</button>`).join('');
+    };
+    const pend = d.pending.filter(r => !DR.plant || r.plant === DR.plant);
+    chips('dr-plant', [['', 'Both'], ['MDU', 'MDU'], ['DBR', 'DBR']], DR.plant, 'DR.plant');
+    chips('dr-status', [['', 'All pending', pend.length], ...d.statuses.map(s => [s, ST[s][1], pend.filter(r => r.status === s).length])], DR.status, 'DR.status');
+    chips('dr-view', [['drs', 'DR list'], ['parts', 'By part']], DR.view, 'DR.view');
+    renderTable();
+}
+
+function shown() {
+    const q = (DR.q || '').toLowerCase().trim();
+    return DR.data.pending.filter(r => (!DR.plant || r.plant === DR.plant) && (!DR.status || r.status === DR.status) &&
+        (!q || [r.dr_no, r.part, r.part_name, r.order_no].some(x => (x || '').toLowerCase().includes(q))));
+}
+
+function renderTable() {
+    const t = document.getElementById('dr-table');
+    const rs = shown();
+    if (DR.view === 'parts') {
+        const m = {};
+        rs.forEach(r => {
+            const k = `${r.plant}|${r.part}`;
+            const x = m[k] = m[k] || { plant: r.plant, part: r.part, name: r.part_name, drs: 0, qty: 0, oldest: r.issue_date, age: r.age };
+            x.drs++; x.qty += r.qty || 0;
+            if (r.issue_date < x.oldest) { x.oldest = r.issue_date; x.age = r.age; }
+        });
+        const ps = Object.values(m).sort((a, b) => b.drs - a.drs || (b.age || 0) - (a.age || 0));
+        t.innerHTML = `<thead><tr><th>Plant</th><th>Part</th><th>Part name</th><th class="num">Pending DRs</th><th class="num">Quantity</th>
+            <th>Oldest DR</th><th class="num">Age</th></tr></thead><tbody>` + ps.map(x => `<tr><td><b>${esc(x.plant)}</b></td>
+            <td class="mono">${esc(x.part)}</td><td>${esc(x.name)}</td><td class="num"><b>${x.drs}</b></td><td class="num">${q0(x.qty)}</td>
+            <td>${dmy(x.oldest)}</td><td class="num age ${ageCls(x.age)}">${x.age ?? ''} d</td></tr>`).join('') + '</tbody>';
+        document.getElementById('dr-foot').textContent = `${ps.length} part(s), ${rs.length} pending DR(s), ${q0(rs.reduce((a, r) => a + (r.qty || 0), 0))} nos.`;
+        return;
+    }
+    t.innerHTML = `<thead><tr><th>Plant</th><th>DR no</th><th>Issued</th><th class="num">Age</th><th>PO</th><th>Part</th><th>Part name</th>
+        <th>Bin / box</th><th class="num">Units × size</th><th class="num">Quantity</th><th>Status</th><th>Arrival</th></tr></thead><tbody>` +
+        rs.map(r => `<tr><td><b>${esc(r.plant)}</b></td><td><span class="drno">${esc(r.dr_no)}</span></td>
+            <td>${dmy(r.issue_date)} <span class="muted">${esc(r.issue_time || '')}</span></td>
+            <td class="num age ${ageCls(r.age)}">${r.age ?? ''} d</td><td class="mono">${esc(r.order_no)}</td><td class="mono">${esc(r.part)}</td>
+            <td>${esc(r.part_name)}</td><td>${esc(r.bin)}</td><td class="num">${q0(r.req_units)} × ${q0(r.unit_size)}</td>
+            <td class="num"><b>${q0(r.qty)}</b></td><td>${stb(r.status)}</td><td>${r.arrival ? dmy(r.arrival) : ''}</td></tr>`).join('') + '</tbody>';
+    document.getElementById('dr-foot').textContent = `${rs.length} pending DR(s), ${q0(rs.reduce((a, r) => a + (r.qty || 0), 0))} nos.`;
+}
+
+// Fetch now: one call reads as many 30-day searches as fit (the website stops a call at 5 minutes); carry on until done
+async function fetchNow(auto = false) {
+    if (DR.busy) return;
+    DR.busy = true;
+    const btn = document.getElementById('btn-fetch');
+    setBusy(btn, true, 'Fetching…');
+    const log = document.getElementById('dr-log');
+    log.style.display = '';
+    log.textContent = (auto ? 'Data older than 3 hours - fetching from TAFE Channel by itself…\n' : 'Fetching from TAFE Channel…\n');
+    let done = [];
+    try {
+        for (let i = 0; i < 8; i++) {
+            const r = await apiJson('/api/drs/refresh', 'POST', { done });
+            (r.log || []).forEach(l => { log.textContent += l + '\n'; });
+            log.scrollTop = log.scrollHeight;
+            done = r.done || done;
+            if (!r.more) break;
+        }
+        log.textContent += 'Done.\n';
+        showToast('Pending DRs fetched from TAFE Channel', 'success');
+        setTimeout(() => { log.style.display = 'none'; }, 6000);
+    } catch (e) {
+        log.textContent += 'Stopped: ' + e.message + '\n';
+        showToast(e.message, 'danger');
+    } finally {
+        DR.busy = false;
+        setBusy(btn, false);
+        load(false);
+    }
+}
+
+load();
