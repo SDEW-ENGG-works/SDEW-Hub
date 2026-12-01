@@ -30,3 +30,13 @@
 #dr-table .drno { background: #fef08a; color: #713f12; font-weight: 600; padding: 0 .3rem; border-radius: 3px; white-space: nowrap; }
 #dr-table .age { font-weight: 600; }
 #dr-table .age.a-1 { color: #ca8a04; } #dr-table .age.a-2 { color: #ea580c; } #dr-table .age.a-3 { color: #dc2626; }
+
+/* today + old = total */
+.dr-split { display: flex; align-items: center; gap: .45rem; margin: .45rem 0 .35rem; padding: .45rem .6rem; background: #f8fafc;
+            border: 1px solid var(--line, #e2e8f0); border-radius: 10px; }
+.dr-split span { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.dr-split small { font-size: .66rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #64748b); }
+.dr-split b { font-size: 1.15rem; color: var(--ink, #0f172a); }
+.dr-split em { font-style: normal; font-size: .7rem; color: var(--muted, #64748b); }
+.dr-split i { font-style: normal; font-weight: 700; color: #94a3b8; font-size: 1rem; }
+.dr-split .tot b { color: #0369a1; }

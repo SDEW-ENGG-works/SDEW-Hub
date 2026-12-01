@@ -4,6 +4,7 @@ const ST = { 'OPEN': ['open', 'Open'], 'PENDING FOR INVOICE UPDATION': ['inv', '
     'PENDING FOR LR UPDATION': ['lr', 'Pending for LR updation'] };
 const stb = s => { const x = ST[s] || ['grey', s]; return `<span class="dr-b ${x[0]}">${esc(x[1])}</span>`; };
 const q0 = n => (parseFloat(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+function todayIsoDr() { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
 const ageCls = a => a == null ? '' : a <= 7 ? 'a-0' : a <= 15 ? 'a-1' : a <= 30 ? 'a-2' : 'a-3';
 
 async function load(auto = true) {
@@ -25,6 +26,14 @@ function render() {
         return `<div class="dr-card ${DR.plant === key ? 'on' : ''}" onclick="DR.plant='${key}';render()">
             <h3>${title}</h3>
             <div class="big">${p.pending || 0}<small>pending DRs</small></div>
+            ${(() => {   // today's DRs + the older ones = the total, DRs and nos
+                const t = todayIsoDr(), ls = d.pending.filter(r => !key || r.plant === key);
+                const tn = ls.filter(r => r.issue_date === t), on = ls.filter(r => r.issue_date !== t);
+                const sq = a => q0(a.reduce((x, r) => x + (r.qty || 0), 0));
+                return `<div class="dr-split"><span><small>Today</small><b>${tn.length}</b><em>${sq(tn)} nos</em></span><i>+</i>
+                    <span><small>Old</small><b>${on.length}</b><em>${sq(on)} nos</em></span><i>=</i>
+                    <span class="tot"><small>Total</small><b>${ls.length}</b><em>${sq(ls)} nos</em></span></div>`;
+            })()}
             <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs in 90 days${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}${p.lr_wait ? ` · ${p.lr_wait} invoiced, waiting for LR (not counted)` : ''}</div>
             <div class="st">${sts || '<span class="muted">nothing pending</span>'}</div>
             <div class="dr-age">${['0-7', '8-15', '16-30', '31+'].map((k, i) => `<span class="a${i}" style="width:${100 * (a[k] || 0) / tot}%" title="${k} days: ${a[k] || 0}"></span>`).join('')}</div>
