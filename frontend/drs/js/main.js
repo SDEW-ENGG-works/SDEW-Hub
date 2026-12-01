@@ -118,4 +118,10 @@ async function fetchNow(auto = false) {
     }
 }
 
+// the office's own pending sheet (MDU PEN 01-12-2026 ...): the plant chosen above, or both
+function downloadPen(btn) {
+    const t = new Date(), stamp = `${String(t.getDate()).padStart(2, '0')}-${String(t.getMonth() + 1).padStart(2, '0')}-${t.getFullYear()}`;
+    downloadFile(`/api/drs/excel${DR.plant ? `?plant=${DR.plant}` : ''}`, btn, `${DR.plant ? DR.plant + ' ' : ''}PEN ${stamp}.xlsx`);
+}
+
 load();

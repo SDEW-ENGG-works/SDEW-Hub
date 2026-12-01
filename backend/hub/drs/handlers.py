@@ -3,6 +3,7 @@
   GET  /api/drs/summary     summary per plant (pending DRs, quantity, by status / age / part) and the pending lines
   POST /api/drs/refresh     fetch from TAFE Channel now; body {"done": [...]} carries on where the last call stopped
   GET  /api/drs/export      the pending lines as CSV
+  GET  /api/drs/excel       the pending sheet in SDEW's own format (MDU / DBR PEN dd-mm-yyyy), ?plant=
 """
 import csv
 import io
@@ -49,4 +50,13 @@ def export(req):
                     r["age"]])
     resp = Response(buf.getvalue().encode("utf-8-sig"), content_type="text/csv; charset=utf-8")
     resp.headers["Content-Disposition"] = 'attachment; filename="Pending_DRs.csv"'
+    return resp
+
+
+@route("GET", r"/api/excel")
+def excel(req):
+    """SDEW's own pending sheet format (MDU PEN dd-mm-yyyy ...): ?plant=MDU / DBR, or both."""
+    name, data = service.excel(req.arg("plant") or "")
+    resp = Response(data, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp.headers["Content-Disposition"] = f'attachment; filename="{name}"'
     return resp

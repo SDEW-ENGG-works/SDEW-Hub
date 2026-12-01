@@ -205,3 +205,74 @@ def is_stale():
         return not f or (datetime.now() - datetime.fromisoformat(f)).total_seconds() > STALE_HOURS * 3600
     except ValueError:
         return True
+
+
+def excel(plant=""):
+    """The pending DRs as SDEW's own pending sheet ("MDU PEN 01-12-2026": S.NO, DR NO, Issue Date, Part Number,
+    Part Name, Unit Size, Quantity - today's DRs first, then by part), one sheet per plant, each followed by its
+    part summary (Sum of Quantity, Count of DR NO, Grand Total). -> (file name, xlsx bytes)"""
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, Side
+
+    d = summary()
+    today = date.today()
+    stamp = today.strftime("%d-%m-%Y")
+    thin = Side(style="thin")
+    box = Border(left=thin, right=thin, top=thin, bottom=thin)
+    mid = Alignment(horizontal="center", vertical="center")
+    wb = Workbook()
+    wb.remove(wb.active)
+    plants = [plant] if plant in PLANTS else list(PLANTS)
+
+    def head(ws, title, cols, widths):
+        ws.append([title])
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(cols))
+        ws.cell(1, 1).font = Font(name="Arial", bold=True, size=15)
+        ws.cell(1, 1).alignment = mid
+        ws.row_dimensions[1].height = 24
+        ws.append(cols)
+        for c in range(1, len(cols) + 1):
+            cell = ws.cell(2, c)
+            cell.font = Font(name="Arial", bold=True, size=10)
+            cell.border, cell.alignment = box, mid
+        for i, w in enumerate(widths):
+            ws.column_dimensions[chr(65 + i)].width = w
+
+    def body(ws, start):
+        for row in ws.iter_rows(min_row=start, max_row=ws.max_row):
+            for cell in row:
+                cell.font = Font(name="Arial", size=10)
+                cell.border, cell.alignment = box, mid
+
+    for p in plants:
+        lines = [r for r in d["pending"] if r["plant"] == p]
+        t = today.isoformat()
+        lines.sort(key=lambda r: (r["issue_date"] != t, r["part"] or "", r["issue_date"] or "", r["dr_no"] or ""))
+        ws = wb.create_sheet(f"{p} PEN {stamp}")
+        head(ws, f"{p} PEN {stamp}", ["S.NO", "DR NO", "Issue Date", "Part Number", "Part Name", "Unit Size", "Quantity"],
+             [5, 10, 11, 14, 44, 8, 9])
+        for i, r in enumerate(lines, 1):
+            iso = r["issue_date"] or ""
+            ws.append([i, r["dr_no"], f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if iso else "", r["part"], r["part_name"],
+                       r["unit_size"], r["qty"]])
+        body(ws, 3)
+        ws.freeze_panes = "A3"
+        # the part summary (their Sheet2 pivot)
+        ps = {}
+        for r in lines:
+            x = ps.setdefault(r["part"], [0.0, 0])
+            x[0] += r["qty"] or 0
+            x[1] += 1
+        ws2 = wb.create_sheet(f"{p} by part")
+        head(ws2, f"{p} PEN {stamp}", ["S.NO", "Part Number", "Sum of Quantity", "Count of DR NO"], [7, 33, 24, 23])
+        for i, (part, (q, n)) in enumerate(sorted(ps.items()), 1):
+            ws2.append([i, part, q, n])
+        ws2.append([len(ps) + 1, "Grand Total", sum(v[0] for v in ps.values()), sum(v[1] for v in ps.values())])
+        body(ws2, 3)
+        for c in range(1, 5):
+            ws2.cell(ws2.max_row, c).font = Font(name="Arial", size=10, bold=True)
+    buf = io.BytesIO()
+    wb.save(buf)
+    name = f"{plant + ' ' if plant in PLANTS else ''}PEN {stamp}.xlsx"
+    return name, buf.getvalue()

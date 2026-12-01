@@ -37,8 +37,9 @@
                         Pending = Open or Pending for invoice updation (Pending for LR updation is already invoiced, so not counted).</p>
                 </div>
                 <div class="header-actions">
+                    <button class="btn btn-primary" onclick="downloadPen(this)" title="Same as the office's pending sheet: MDU / DBR PEN dd-mm-yyyy, with the part summary">Download Excel (PEN sheet)</button>
                     <button class="btn btn-secondary" onclick="downloadFile('/api/drs/export', this, 'Pending_DRs.csv')">Download CSV</button>
-                    <button class="btn btn-primary" id="btn-fetch" onclick="fetchNow()">Fetch now from TAFE Channel</button>
+                    <button class="btn btn-secondary" id="btn-fetch" onclick="fetchNow()">Fetch now from TAFE Channel</button>
                 </div>
             </div>
             <div class="dr-when" id="dr-when"></div>
@@ -61,7 +62,7 @@
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
-    <script src="js/main.js?v=8d78bcd402"></script>
+    <script src="js/main.js?v=a16e7babe3"></script>
 </body>
 
 </html>
