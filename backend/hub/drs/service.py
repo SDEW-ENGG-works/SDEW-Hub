@@ -8,7 +8,8 @@ DAYS = 90
 SLICE = 30                     # TAFE allows 31 days per search: 90 days = 3 searches per plant
 PLANTS = ("MDU", "DBR")
 CODE_PLANT = {"1000": "MDU", "1030": "DBR"}
-PENDING = ("OPEN", "PENDING FOR INVOICE UPDATION", "PENDING FOR LR UPDATION")
+PENDING = ("OPEN", "PENDING FOR INVOICE UPDATION")
+LR_WAIT = "PENDING FOR LR UPDATION"      # invoiced already, only the LR is not updated: not pending (SDEW's own list)
 STALE_HOURS = 3                # the page fetches by itself when the data is older than this
 
 COLS = {                       # report column -> our column
@@ -148,7 +149,7 @@ def _age(iso, today):
 def summary():
     """Per plant: pending DR count, quantity, by status, by age, by part; and the pending lines."""
     from ..services.cache import cached
-    return cached("drs.summary", ("tafe_drs",), _summary, extra=date.today().isoformat())
+    return cached("drs.summary", ("tafe_drs",), _summary, extra=date.today().isoformat() + "|v2")
 
 
 def _summary():
@@ -164,6 +165,8 @@ def _summary():
         p["qty"] += r["qty"] or 0
         st = r["status"] or "?"
         p["status"][st] = p["status"].get(st, 0) + 1
+        if st == LR_WAIT:
+            p["lr_wait"] = p.get("lr_wait", 0) + 1
         if st not in PENDING:
             continue
         q = r["qty"] or 0

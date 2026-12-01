@@ -34,7 +34,7 @@
                     <h2>Pending DRs</h2>
                     <p class="section-desc">TAFE Channel &gt; DR Itemwise Report, the last 90 days, MDU and DBR, read by the hub by itself
                         (with the other TAFE Channel data at 8 am and 9 pm, and whenever this page finds it older than 3 hours).
-                        Pending = Open, Pending for invoice updation or Pending for LR updation.</p>
+                        Pending = Open or Pending for invoice updation (Pending for LR updation is already invoiced, so not counted).</p>
                 </div>
                 <div class="header-actions">
                     <button class="btn btn-secondary" onclick="downloadFile('/api/drs/export', this, 'Pending_DRs.csv')">Download CSV</button>
@@ -61,7 +61,7 @@
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
-    <script src="js/main.js?v=a54f62fc40"></script>
+    <script src="js/main.js?v=8d78bcd402"></script>
 </body>
 
 </html>

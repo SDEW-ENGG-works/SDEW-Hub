@@ -25,7 +25,7 @@ function render() {
         return `<div class="dr-card ${DR.plant === key ? 'on' : ''}" onclick="DR.plant='${key}';render()">
             <h3>${title}</h3>
             <div class="big">${p.pending || 0}<small>pending DRs</small></div>
-            <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs in 90 days${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}</div>
+            <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs in 90 days${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}${p.lr_wait ? ` · ${p.lr_wait} invoiced, waiting for LR (not counted)` : ''}</div>
             <div class="st">${sts || '<span class="muted">nothing pending</span>'}</div>
             <div class="dr-age">${['0-7', '8-15', '16-30', '31+'].map((k, i) => `<span class="a${i}" style="width:${100 * (a[k] || 0) / tot}%" title="${k} days: ${a[k] || 0}"></span>`).join('')}</div>
             <div class="dr-age-l"><span>0-7 d: ${a['0-7'] || 0}</span><span>8-15: ${a['8-15'] || 0}</span><span>16-30: ${a['16-30'] || 0}</span><span>31+: ${a['31+'] || 0}</span></div>
@@ -37,6 +37,7 @@ function render() {
         Object.entries(p.status).forEach(([k, v]) => { all.status[k] = (all.status[k] || 0) + v; });
         Object.entries(p.age).forEach(([k, v]) => { all.age[k] = (all.age[k] || 0) + v; });
         if (p.oldest && (!all.oldest || p.oldest < all.oldest)) all.oldest = p.oldest;
+        all.lr_wait = (all.lr_wait || 0) + (p.lr_wait || 0);
     });
     document.getElementById('dr-cards').innerHTML = card('', 'Total (MDU + DBR)', all) +
         card('MDU', 'MDU · Madurai K Patti 1000', by.MDU || {}) + card('DBR', 'DBR · Doddaballapur 1030', by.DBR || {});
