@@ -44,6 +44,13 @@ def edit(req):
         raise ApiError(str(e))
 
 
+@route("POST", r"/api/manual")
+def manual(req):
+    """+ Manual invoice: a new invoice row with no DR."""
+    b = req.json or {}
+    return service.add_manual(b.get("plant") or "", b.get("date") or None, b.get("price_date") or None)
+
+
 @route("POST", r"/api/number")
 def number(req):
     try:

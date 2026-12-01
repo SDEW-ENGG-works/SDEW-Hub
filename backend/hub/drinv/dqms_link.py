@@ -68,7 +68,7 @@ def push_invoice(d, cfg):
             "uploaded_at=excluded.uploaded_at, unit_size=excluded.unit_size",
             (d["inv_no"], d["inv_date"], d["po_no"], d.get("total"), d.get("cgst") or None, d.get("sgst") or None,
              d.get("igst") or None, int(float(d["packages"])) if d.get("packages") else None,
-             json.dumps([d["dr_no"]]), json.dumps(items), _consignee(d, cfg), json.dumps([]),
+             json.dumps([] if str(d.get("dr_no") or "").startswith("MAN") else [d["dr_no"]]), json.dumps(items), _consignee(d, cfg), json.dumps([]),
              old["edits"] if old else "{}", SOURCE, _now(), None, "",
              float(d["pieces"]) if d.get("pieces") else None))
         con.commit()
@@ -96,6 +96,8 @@ def sync_all(drafts, cfg):
     n_inv = sum(1 for d in drafts if d.get("status") == "sent" and push_invoice(d, cfg))
     seen, lines = set(), []
     for d in drafts:
+        if str(d.get("dr_no") or "").startswith("MAN"):           # manual invoice: there is no DR
+            continue
         k = (d["dr_no"], d["part"])
         if k not in seen:
             seen.add(k)

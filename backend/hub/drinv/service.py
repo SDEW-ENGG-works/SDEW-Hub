@@ -31,6 +31,7 @@ DEFAULT = dict(
 # HSN 73181500 (banjo bolts) and 84099941 (breather) are 18 %; tractor parts 8708xxxx are 5 %
 GST18 = {"0714224M02", "0714315M03", "1812P03001"}
 EWAY_LIMIT = 50000
+MANUAL = "MAN"                   # dr_no of a manual invoice (no DR): MAN + a running number, never shown as a DR
 EDITABLE = ("inv_no", "inv_date", "qty", "pieces", "packages", "kgs", "rate", "remarks", "item_name", "gst_rate",
             "title", "price_date")
 DEFAULT_TITLE = "KANBAN"
@@ -305,17 +306,25 @@ def lid_for(crate):
     return next((t["lid"] for t in crate_types() if t["crate"] == str(crate)), "")
 
 
+def is_manual(d):
+    return str((d or {}).get("dr_no") or "").startswith(MANUAL)
+
+
+def _dr_tail(dr_no):
+    return "" if str(dr_no or "").startswith(MANUAL) else f" DR {dr_no}"
+
+
 def build_remarks(kind, crate, nos, dr_no):
     """FOR CRATE - 14402 - 2 NOS LID - 13054 - 2 NOS DR 12085284 (lid = the crate's lid in CHEP, same count)
     or FOR CARTON BOX - 2 NOS DR 12085284."""
     n = int(float(nos or 0)) or 1
     if kind == "crate" and crate:
         lid = lid_for(crate)
-        return (f"FOR CRATE - {crate} - {n} NOS LID - {lid} - {n} NOS DR {dr_no}" if lid
-                else f"FOR CRATE - {crate} - {n} NOS DR {dr_no}")
+        return (f"FOR CRATE - {crate} - {n} NOS LID - {lid} - {n} NOS{_dr_tail(dr_no)}" if lid
+                else f"FOR CRATE - {crate} - {n} NOS{_dr_tail(dr_no)}")
     if kind == "carton":
-        return f"FOR CARTON BOX - {n} NOS DR {dr_no}"
-    return f"DR {dr_no}"
+        return f"FOR CARTON BOX - {n} NOS{_dr_tail(dr_no)}"
+    return _dr_tail(dr_no).strip()
 
 
 def parse_remarks(text):
@@ -365,8 +374,9 @@ def check(d, cfg=None, taken=None):
     add = lambda lv, t: out.append(dict(level=lv, text=t))  # noqa: E731
     if d.get("plant") not in cfg["plants"]:
         add("error", f"PO {d.get('po_no')} is not in the hub's PO data (no plant) - fetch it in Masters > PO master")
-    if not d.get("rate"):
-        add("error", f"No price for {d.get('part')} on PO {d.get('po_no')} on {d.get('inv_date')}")
+    if not d.get("rate") and not (is_manual(d) and not d.get("part")):
+        add("error", f"No price for {d.get('part')} on PO {d.get('po_no')} on {d.get('inv_date')}"
+                     + (" - type the rate" if is_manual(d) else ""))
     elif d.get("rate_po") is not None and abs((d.get("rate") or 0) - (d.get("rate_po") or 0)) >= 0.005:
         add("warn", f"Rate {d['rate']:.2f} differs from the PO price {d['rate_po']:.2f}")
     lr = d.get("last_rate")
@@ -387,7 +397,8 @@ def check(d, cfg=None, taken=None):
         if others:
             o = others[0]
             where = {"sent": "already sent to Tally", "verified": "verified", "draft": "a draft"}.get(o["status"], o["status"])
-            add("error", f"Invoice {no} is also on DR {o['dr_no']} ({where}) - give this one another number")
+            add("error", f"Invoice {no} is also on {'a manual invoice' if is_manual(o) else 'DR ' + o['dr_no']} ({where}) "
+                         "- give this one another number")
     q, dq = float(d.get("qty") or 0), float(d.get("dr_qty") or 0)
     if q <= 0:
         add("error", "Quantity is 0")
@@ -402,7 +413,12 @@ def check(d, cfg=None, taken=None):
         add("error", "No of pieces not entered")
     if pk and pc and abs(pk * pc - q) > 0.001:
         add("warn", f"Packages × pieces = {pk * pc:g}, not the total {q:g}")
-    if not re.search(rf"DR\s*{re.escape(d.get('dr_no') or '')}", d.get("remarks") or ""):
+    if is_manual(d):
+        if not d.get("part"):
+            add("error", "Part not entered")
+        if not d.get("po_no"):
+            add("error", "PO not entered")
+    elif not re.search(rf"DR\s*{re.escape(d.get('dr_no') or '')}", d.get("remarks") or ""):
         add("warn", "Remarks do not carry the DR number")
     if (d.get("total") or 0) > EWAY_LIMIT:
         add("info", f"Over ₹{EWAY_LIMIT:,}: generate the e-way bill in Tally with the IRN")
@@ -429,6 +445,75 @@ def _plant(po_no):
     if not p:
         p = "MDU" if po_no.startswith("103") else "DBR" if po_no.startswith("121") else ""
     return p
+
+
+def _po_of(plant):
+    """The plant's TAFE PO (the one its DR invoices are on)."""
+    for po in PO_ORDER_DATE:
+        if _plant(po) == plant:
+            return po
+    return ""
+
+
+def _manual_fill(d, part_changed=True):
+    """A manual invoice's part / PO -> description, Tally item, GST, PO price (as for a DR invoice)."""
+    part = (d.get("part") or "").strip().upper()
+    d["part"] = part
+    if not part:
+        return
+    if part_changed:
+        it = one("SELECT descr FROM po_items WHERE po_no=? AND part=?", (d.get("po_no") or "", part)) or \
+            one("SELECT descr FROM po_items WHERE part=? LIMIT 1", (part,))
+        h = history([part]).get(part) or {}
+        d["descr"] = (it or {}).get("descr") or d.get("descr") or ""
+        d["item_name"] = h.get("item_name") or d.get("item_name") or ""
+        d["gst_rate"] = h.get("gst") or (18.0 if part in GST18 else 5.0)
+        d["last_rate"], d["last_inv"] = h.get("last_rate"), h.get("last_inv")
+    r = _rate(d.get("po_no") or "", part, d.get("price_date") or d.get("inv_date"))
+    d["rate_po"] = r
+    if r is not None:
+        d["rate"] = r
+
+
+def _manual_patch(d, patch):
+    if patch.get("plant") in ("MDU", "DBR") and patch["plant"] != d.get("plant"):
+        d["plant"] = patch["plant"]
+        if "po_no" not in patch:
+            d["po_no"] = _po_of(d["plant"])
+    if "po_no" in patch:
+        d["po_no"] = str(patch["po_no"] or "").strip()
+        if d["po_no"] and _plant(d["po_no"]):
+            d["plant"] = _plant(d["po_no"])
+    if "descr" in patch:
+        d["descr"] = str(patch["descr"] or "").strip()
+    if "part" in patch or "po_no" in patch or "plant" in patch:
+        if "part" in patch:
+            d["part"] = str(patch["part"] or "").strip()
+        _manual_fill(d, part_changed="part" in patch or "po_no" in patch)
+
+
+def add_manual(plant="", inv_date=None, price_date=None):
+    """+ Manual invoice: a blank invoice with no DR (office fills part, quantity, packing ...), numbered and sent
+    to Tally like the others, so the invoice numbers stay one unbroken run."""
+    plant = plant if plant in ("MDU", "DBR") else "MDU"
+    inv_date = inv_date or date.today().isoformat()
+    con = get_db()
+    n = 1 + max([int(r["dr_no"][len(MANUAL):]) for r in rows("SELECT dr_no FROM drinv_drafts WHERE dr_no LIKE ?",
+                                                                (MANUAL + "%",)) if r["dr_no"][len(MANUAL):].isdigit()] or [0])
+    d = dict(dr_no=f"{MANUAL}{n}", part="", plant=plant, po_no=_po_of(plant), descr="", bin="", dr_req=None,
+             dr_size=None, dr_qty=None, item_name="", gst_rate=5.0, inv_no="", inv_date=inv_date, qty=None, pieces=None,
+             packages=None, kgs="", rate=None, rate_po=None, remarks="", status="draft", file_name="manual",
+             created_by=_user(), created_at=_now(), title=DEFAULT_TITLE,
+             price_date=price_date if price_date and price_date != inv_date else None)
+    compute(d)
+    d["issues"] = json.dumps(check(d))
+    cols = list(d)
+    con.execute(f"INSERT INTO drinv_drafts({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
+                tuple(d[c] for c in cols))
+    con.commit()
+    r = one("SELECT * FROM drinv_drafts WHERE dr_no=?", (d["dr_no"],))
+    log_event("Manual invoice", f"New manual invoice (no DR) for {plant}", [f"Manual {plant}"], [snap(r)])
+    return _row(r)
 
 
 def add_pdf(name, data, inv_date=None, price_date=None):
@@ -618,6 +703,8 @@ def update(did, patch):
         raise ValueError("Draft not found")
     if d["status"] == "sent":
         raise ValueError("Already sent to Tally - change it in Tally")
+    if is_manual(d):
+        _manual_patch(d, patch)
     for k in EDITABLE:
         if k in patch and k not in ("pack_kind", "pack_crate", "pack_nos"):
             v = patch[k]

@@ -63,7 +63,7 @@ function render() {
     const allOn = ds.length && ds.every(d => DI.ticked.has(d.id));
     const t = document.getElementById('di-table');
     if (!ds.length) {
-        t.innerHTML = '<tr><td class="muted" style="padding:1rem">No invoices here. Upload DR PDFs above.</td></tr>';
+        t.innerHTML = '<tr><td class="muted" style="padding:1rem">No invoices here. Upload DR PDFs above, or add a manual invoice below.</td></tr>';
         document.getElementById('di-foot').textContent = '';
         return;
     }
@@ -92,11 +92,17 @@ function render() {
             <td><input type="checkbox" ${DI.ticked.has(d.id) ? 'checked' : ''} onchange="tick(${d.id}, this.checked)"></td>
             <td>${ed(d, 'inv_no', d.inv_no, '', 'placeholder="auto from Tally"')}
                 ${d.status === 'sent' ? `<div class="di-small">${dmy(d.inv_date)}</div>` : `<input class="ed small" type="date" value="${esc(d.inv_date)}" onchange="edit(${d.id}, 'inv_date', this.value)">`}</td>
-            <td><b>${esc(d.plant || '?')}</b> <span class="di-dr">DR ${esc(d.dr_no)}</span><div class="di-small">PO ${esc(d.po_no)}</div></td>
-            <td class="clip"><b>${esc(d.part)}</b> <span class="di-small" title="${esc(d.descr || '')}">${esc(d.descr || '')}</span>
+            ${isManual(d) && d.status !== 'sent'
+                ? `<td><select class="ed small" onchange="edit(${d.id}, 'plant', this.value)">${['MDU', 'DBR'].map(p => `<option ${d.plant === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
+                    <span class="di-man" title="Invoice without a DR">Manual</span>
+                    <div class="di-small">PO ${ed(d, 'po_no', d.po_no, 'small' + (d.po_no ? '' : ' miss'), 'placeholder="PO no" style="width:6.5rem"')}</div></td>
+                   <td class="clip">${ed(d, 'part', d.part, 'small' + (d.part ? '' : ' miss'), `placeholder="Part no" data-nav="${d.id}:part" style="font-weight:600"`)}
+                    <span class="di-small" title="${esc(d.descr || '')}">${esc(d.descr || '')}</span>`
+                : `<td><b>${esc(d.plant || '?')}</b> ${isManual(d) ? '<span class="di-man">Manual</span>' : `<span class="di-dr">DR ${esc(d.dr_no)}</span>`}<div class="di-small">PO ${esc(d.po_no)}</div></td>
+            <td class="clip"><b>${esc(d.part)}</b> <span class="di-small" title="${esc(d.descr || '')}">${esc(d.descr || '')}</span>`}
                 ${ed(d, 'item_name', d.item_name, 'small' + (d.item_name ? '' : ' miss'), `placeholder="Tally stock item" title="${esc(d.item_name || '')}"`)}</td>
             <td><div class="trio">${box(d, 'qty', num(d.qty), 'Total', `DR qty ${num(d.dr_qty)}`)}${box(d, 'packages', num(d.packages), 'Pkgs', `DR: ${num(d.dr_req)} ${d.bin || ''}`)}${box(d, 'pieces', num(d.pieces), 'Pcs', `DR: ${num(d.dr_size)} each`)}</div>
-                <div class="di-small">DR ${num(d.dr_req)} ${esc(d.bin || '')} × ${num(d.dr_size)} = ${num(d.dr_qty)}</div></td>
+                ${isManual(d) ? '<div class="di-small">no DR</div>' : `<div class="di-small">DR ${num(d.dr_req)} ${esc(d.bin || '')} × ${num(d.dr_size)} = ${num(d.dr_qty)}</div>`}</td>
             <td>${ed(d, 'title', d.title ?? 'KANBAN', 'small')}</td>
             <td class="num">${ed(d, 'rate', d.rate == null ? '' : (+d.rate).toFixed(2), 'num' + (d.rate ? '' : ' miss'))}
                 ${d.rate_po != null && d.rate != null && Math.abs(d.rate - d.rate_po) >= .005 ? `<div class="di-small">PO ${n2(d.rate_po)}</div>` : ''}
@@ -241,7 +247,7 @@ function hsDetail(g, i) {
     const tax = x => x.igst ? `IGST ${num(x.gst_rate)}% ₹${n2(x.igst)}` : (x.cgst ? `CGST ${num(x.gst_rate / 2)}% ₹${n2(x.cgst)} · SGST ₹${n2(x.sgst)}` : '');
     const rows = it.map(x => `<tr>
         <td><b>${esc(x.inv_no || '—')}</b><div class="di-small">${x.inv_date ? dmy(x.inv_date) : ''}</div></td>
-        <td><b>${esc(x.plant || '')}</b><div class="di-small">DR ${esc(x.dr_no || '')}</div><div class="di-small">PO ${esc(x.po_no || '')}</div></td>
+        <td><b>${esc(x.plant || '')}</b><div class="di-small">${isManual(x) ? 'Manual (no DR)' : `DR ${esc(x.dr_no || '')}`}</div><div class="di-small">PO ${esc(x.po_no || '')}</div></td>
         <td><b>${esc(x.part || '')}</b><div class="di-small">${esc(x.item_name || x.descr || '')}</div></td>
         <td class="num">${num(x.qty)}</td><td class="num">${num(x.packages)}</td><td class="num">${num(x.pieces)}</td>
         <td class="num">${x.rate != null ? n2(x.rate) : ''}${x.price_date ? `<div class="di-small">as on ${dmy(x.price_date)}</div>` : ''}</td>
@@ -690,4 +696,25 @@ function pickPriceDate(sel) {
     const opt = sel.selectedOptions[0];
     if (opt && opt.dataset.po) showPo(opt.dataset.po, opt.value);      // a PO's date: its number and date too
     sel.value = '';
+}
+
+// Manual invoice: an invoice without a DR (dr_no MAN1, MAN2 ...), numbered and sent to Tally like the others so
+// the invoice numbers stay one unbroken run
+function isManual(d) { return String((d && d.dr_no) || '').startsWith('MAN'); }
+
+async function addManual() {
+    const btn = document.getElementById('btn-manual');
+    setBusy(btn, true, 'Adding…');
+    try {
+        const plant = (DI.data.drafts || []).filter(isManual).map(d => d.plant).pop() || 'MDU';
+        const pd = document.getElementById('price-date').value;
+        const r = await apiJson('/api/drinv/manual', 'POST', { plant, date: document.getElementById('inv-date').value || todayIso(),
+            price_date: pd || null });
+        DI.filter = 'open'; DI.q = '';
+        await loadDrafts();
+        const el = document.querySelector(`[data-nav="${r.id}:part"]`);
+        if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+        showToast('Manual invoice added - fill in the part, quantity and packing', 'success');
+    } catch (e) { showToast(e.message, 'danger'); }
+    setBusy(btn, false);
 }

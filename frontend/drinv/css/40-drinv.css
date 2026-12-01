@@ -97,3 +97,8 @@ select.pd-pick { width: auto !important; max-width: 230px; flex: 0 0 auto !impor
 /* PO number / PO date: filled by the hub, not typed */
 .di-row input.ro-box { background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; cursor: not-allowed; flex: 0 0 auto; }
 .di-row input[type=text].ro-box { width: 120px; padding: .4rem .55rem; border-radius: 8px; font: inherit; }
+
+/* manual invoice (no DR) */
+#di-table .di-man { background: #e0e7ff; color: #3730a3; font-weight: 600; font-size: .7rem; padding: 0 .35rem; border-radius: 3px; white-space: nowrap; }
+.di-addrow { display: flex; justify-content: flex-start; padding: .55rem 0 .1rem; border-top: 1px dashed #cbd5e1; margin-top: .2rem; }
+.di-addrow .btn { border-style: dashed; }
