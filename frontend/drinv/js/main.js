@@ -186,7 +186,7 @@ function gstCell(d) {
 function renderHistory() { if (document.getElementById('history-view').classList.contains('active')) loadHistory(); }
 
 // ---------- History: batches (same action, same person, within 15 minutes), each opens to its invoices
-const HS = { action: '', open: new Set(), data: null };
+const HS = { action: 'Sent to Tally', open: new Set(), data: null };
 const HS_LOOK = {
     'Sent to Tally': ['#166534', '#dcfce7', g => `Sent ${g.count} invoice${g.count > 1 ? 's' : ''} to Tally`],
     'Tally refused': ['#991b1b', '#fee2e2', g => `Tally refused ${g.count} invoice${g.count > 1 ? 's' : ''}`],
