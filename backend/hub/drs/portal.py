@@ -1,7 +1,9 @@
 """DR Itemwise Report from TAFE Channel without a browser (the same way as GRIN Details, supp/services/grin_http).
 
 The page (/TafeItemwiseReport) is a webMethods CAF form. Checked live on 30-11-2026:
-    selects  ...:htmlInputText          Plant ('Madurai Operations- K Patti Pl-1000', 'Doddaballapur Plant-1030')
+    selects  ...:htmlInputText          Plant ('Sembium Plant - II-1041', 'Madurai Operations- K Patti Pl-1000',
+                                               'Madurai Exports Opr-K Patti Pl-1010', 'Doddaballapur Plant-1030',
+                                               'International Business Unit-1140' - DR List, 02-12-2026)
              ...:htmlInputText3         DR Status ('' = all)
              ...:htmlInputText11111     WH/NWH Tag ('Non Warehouse')
              ...:htmlInputText1121      DR Flow ('Vendor to Plant')
@@ -19,7 +21,12 @@ PAGE = "/TafeItemwiseReport"
 START, END = "htmlInputText211__date", "htmlInputText213__date"
 SEL_PLANT, SEL_STATUS, SEL_WH, SEL_FLOW, SEL_DATEOPT = (
     "htmlInputText", "htmlInputText3", "htmlInputText11111", "htmlInputText1121", "autocompleteTextInput")
-PLANTS = {"MDU": "1000", "DBR": "1030"}          # our name -> TAFE plant code (end of the option text)
+PLANTS = {"MDU": "1000", "DBR": "1030", "MEX": "1010", "SBM": "1041", "IBU": "1140"}   # our name -> TAFE plant code
+                                                                                       # (end of the option text)
+
+
+class NoPlant(PortalError):
+    """TAFE Channel does not offer this plant to SDEW in the DR Itemwise Report."""
 
 
 def _form(page):
@@ -54,7 +61,7 @@ def _fields(form, plant_code, d1, d2, button):
         if t == SEL_PLANT:
             v = pick(lambda o: o.strip().endswith("-" + plant_code))
             if not v:
-                raise PortalError(f"TAFE Channel has no plant {plant_code} in the DR Itemwise Report")
+                raise NoPlant(f"TAFE Channel has no plant {plant_code} in the DR Itemwise Report")
         elif t == SEL_STATUS:
             v = ""
         elif t == SEL_WH:

@@ -1,4 +1,4 @@
-// Pending DRs: TAFE Channel's DR Itemwise Report (last 90 days, MDU + DBR), fetched by the hub.
+// Pending DRs: TAFE Channel's DR Itemwise Report (last 90 days, every TAFE plant), fetched by the hub.
 const DR = { data: null, plant: '', status: '', view: 'drs', q: '', busy: false };
 const ST = { 'OPEN': ['open', 'Open'], 'PENDING FOR INVOICE UPDATION': ['inv', 'Pending for invoice updation'],
     'PENDING FOR LR UPDATION': ['lr', 'Pending for LR updation'] };
@@ -48,14 +48,17 @@ function render() {
         if (p.oldest && (!all.oldest || p.oldest < all.oldest)) all.oldest = p.oldest;
         all.lr_wait = (all.lr_wait || 0) + (p.lr_wait || 0);
     });
-    document.getElementById('dr-cards').innerHTML = card('', 'Total (MDU + DBR)', all) +
-        card('MDU', 'MDU · Madurai K Patti 1000', by.MDU || {}) + card('DBR', 'DBR · Doddaballapur 1030', by.DBR || {});
+    // MDU and DBR always; the other plants once TAFE Channel has DRs for them
+    const keys = (d.order || ['MDU', 'DBR']).filter(k => ['MDU', 'DBR'].includes(k) || by[k]);
+    const lab = d.labels || {};
+    document.getElementById('dr-cards').innerHTML = card('', `Total (${keys.join(' + ')})`, all) +
+        keys.map(k => card(k, `${k} · ${lab[k] || ''}`, by[k] || {})).join('');
     const chips = (id, list, cur, set) => {
         document.getElementById(id).innerHTML = list.map(([k, l, n]) =>
             `<button class="dr-chip ${cur === k ? 'on' : ''}" onclick="${set}='${k}';render()">${esc(l)}${n != null ? ` <b>${n}</b>` : ''}</button>`).join('');
     };
     const pend = d.pending.filter(r => !DR.plant || r.plant === DR.plant);
-    chips('dr-plant', [['', 'Both'], ['MDU', 'MDU'], ['DBR', 'DBR']], DR.plant, 'DR.plant');
+    chips('dr-plant', [['', 'All plants'], ...keys.map(k => [k, k])], DR.plant, 'DR.plant');
     chips('dr-status', [['', 'All pending', pend.length], ...d.statuses.map(s => [s, ST[s][1], pend.filter(r => r.status === s).length])], DR.status, 'DR.status');
     chips('dr-view', [['drs', 'DR list'], ['parts', 'By part']], DR.view, 'DR.view');
     renderTable();
@@ -127,7 +130,7 @@ async function fetchNow(auto = false) {
     }
 }
 
-// the office's own pending sheet (MDU PEN 01-12-2026 ...): the plant chosen above, or both
+// the office's own pending sheet (MDU PEN 01-12-2026 ...): the plant chosen above, or all
 function downloadPen(btn) {
     const t = new Date(), stamp = `${String(t.getDate()).padStart(2, '0')}-${String(t.getMonth() + 1).padStart(2, '0')}-${t.getFullYear()}`;
     downloadFile(`/api/drs/excel${DR.plant ? `?plant=${DR.plant}` : ''}`, btn, `${DR.plant ? DR.plant + ' ' : ''}PEN ${stamp}.xlsx`);

@@ -276,7 +276,7 @@ CREATE INDEX IF NOT EXISTS ix_drinv_drafts_inv ON drinv_drafts(inv_no);
 CREATE INDEX IF NOT EXISTS ix_drinv_log_at ON drinv_log(at);
 CREATE INDEX IF NOT EXISTS ix_grin_lines_date ON grin_lines(grin_date);
 CREATE INDEX IF NOT EXISTS ix_gp_pay_lines_date ON gp_pay_lines(pv_date);
--- Pending DRs: TAFE Channel's DR Itemwise Report, the last 90 days, MDU + DBR (drs/)
+-- Pending DRs: TAFE Channel's DR Itemwise Report, the last 90 days, all TAFE plants (drs/)
 CREATE TABLE IF NOT EXISTS tafe_drs(
     dr_no TEXT, part TEXT, plant TEXT, issue_date TEXT, issue_time TEXT, order_no TEXT, po_line TEXT, part_name TEXT,
     bin TEXT, req_units REAL, unit_size REAL, qty REAL, inv_qty REAL, bal_qty REAL, gap_reason TEXT, status TEXT,

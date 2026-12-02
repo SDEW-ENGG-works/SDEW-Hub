@@ -7,7 +7,7 @@
     notes     Debit / Credit Notes     the last 45 days
     balance   Account Balance-Outstanding (full)
     dqms      DQMS Batch Details Report (full)
-    drs       DR Itemwise Report (Pending DRs page), the last 90 days, MDU + DBR
+    drs       DR Itemwise Report (Pending DRs page), the last 90 days, all TAFE plants
   Tally invoices are NOT here: they come when Tally is connected (Tally bridge) or with Pull from Tally.
 
 Who runs it: the website (Vercel Cron calls /api/cron/masters every 5 minutes in the hours after 8 am and
@@ -149,7 +149,7 @@ def run_drs(ctx):
     from ..drs import service as drs
     res = drs.refresh(budget=BUDGET if config.ON_VERCEL else None, done=ctx.get("done"), log=ctx["log"])
     return dict(ok=True, rows=res["rows"], more=res["more"], detail=dict(done=res["done"]),
-                message=f"{res['rows']} DR lines read (last {drs.DAYS} days, MDU + DBR)")
+                message=f"{res['rows']} DR lines read (last {drs.DAYS} days, all TAFE plants)")
 
 
 RUNNERS = dict(po=run_po, grin=run_grin, payments=run_payments, notes=run_notes, balance=run_balance, dqms=run_dqms,

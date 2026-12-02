@@ -55,7 +55,7 @@ def export(req):
 
 @route("GET", r"/api/excel")
 def excel(req):
-    """SDEW's own pending sheet format (MDU PEN dd-mm-yyyy ...): ?plant=MDU / DBR, or both."""
+    """SDEW's own pending sheet format (MDU PEN dd-mm-yyyy ...): ?plant=MDU / DBR / MEX / SBM / IBU, or all."""
     name, data = service.excel(req.arg("plant") or "")
     resp = Response(data, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     resp.headers["Content-Disposition"] = f'attachment; filename="{name}"'

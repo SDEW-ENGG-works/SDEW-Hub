@@ -1,4 +1,4 @@
-"""Pending DRs: TAFE Channel's DR Itemwise Report (last 90 days, MDU + DBR) stored in tafe_drs, and the summary."""
+"""Pending DRs: TAFE Channel's DR Itemwise Report (last 90 days, every TAFE plant) stored in tafe_drs, and the summary."""
 import time
 from datetime import date, datetime, timedelta
 
@@ -6,8 +6,10 @@ from ..db import get_db, get_setting, rows, set_setting
 
 DAYS = 90
 SLICE = 30                     # TAFE allows 31 days per search: 90 days = 3 searches per plant
-PLANTS = ("MDU", "DBR")
-CODE_PLANT = {"1000": "MDU", "1030": "DBR"}
+PLANTS = ("MDU", "DBR", "MEX", "SBM", "IBU")
+CODE_PLANT = {"1000": "MDU", "1030": "DBR", "1010": "MEX", "1041": "SBM", "1140": "IBU"}
+LABELS = {"MDU": "Madurai K Patti 1000", "DBR": "Doddaballapur 1030", "MEX": "Madurai Exports 1010",
+          "SBM": "Sembium II 1041", "IBU": "Intl Business Unit 1140"}
 PENDING = ("OPEN", "PENDING FOR INVOICE UPDATION")
 LR_WAIT = "PENDING FOR LR UPDATION"      # invoiced already, only the LR is not updated: not pending (SDEW's own list)
 STALE_HOURS = 3                # the page fetches by itself when the data is older than this
@@ -120,7 +122,12 @@ def refresh(budget=None, done=None, log=print, session=None):
         if budget and time.time() - t0 > budget:
             return dict(ok=True, more=True, done=done, rows=n)
         log(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y}: asking TAFE Channel…")
-        got = portal.fetch(s, plant, d1, d2)
+        try:
+            got = portal.fetch(s, plant, d1, d2)
+        except portal.NoPlant:
+            log(f"{plant}: TAFE Channel does not offer plant {portal.PLANTS[plant]} in the DR Itemwise Report - skipped")
+            done += [f"{plant}:{a.isoformat()}" for p, a, _ in slices() if p == plant]
+            continue
         data_rows = parse(got[1]) if got else []
         k = store(plant, d1, d2, data_rows)
         n += k
@@ -149,7 +156,7 @@ def _age(iso, today):
 def summary():
     """Per plant: pending DR count, quantity, by status, by age, by part; and the pending lines."""
     from ..services.cache import cached
-    return cached("drs.summary", ("tafe_drs",), _summary, extra=date.today().isoformat() + "|v2")
+    return cached("drs.summary", ("tafe_drs",), _summary, extra=date.today().isoformat() + "|v3")
 
 
 def _summary():
@@ -194,7 +201,8 @@ def _summary():
             out.append(p)
     tot = dict(pending=sum(p["pending"] for p in out), pending_qty=sum(p["pending_qty"] for p in out),
                drs=sum(p["drs"] for p in out))
-    return dict(plants=out, total=tot, pending=pending, statuses=list(PENDING), days=DAYS,
+    return dict(plants=out, total=tot, pending=pending, statuses=list(PENDING), days=DAYS, labels=LABELS,
+                order=list(PLANTS),
                 fetched=get_setting("drs.fetched"), stale_hours=STALE_HOURS,
                 since=(today - timedelta(days=DAYS - 1)).isoformat())
 
@@ -223,7 +231,8 @@ def excel(plant=""):
     mid = Alignment(horizontal="center", vertical="center")
     wb = Workbook()
     wb.remove(wb.active)
-    plants = [plant] if plant in PLANTS else list(PLANTS)
+    plants = [plant] if plant in PLANTS else \
+        [p for p in PLANTS if p in ("MDU", "DBR") or any(r["plant"] == p for r in d["pending"])]
 
     def head(ws, title, cols, widths):
         ws.append([title])

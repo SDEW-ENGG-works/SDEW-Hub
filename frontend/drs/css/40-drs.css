@@ -4,7 +4,7 @@
 .dr-when .old { color: #b45309; font-weight: 600; }
 .dr-log { background: #0f172a; color: #e2e8f0; font: .78rem/1.5 ui-monospace, Consolas, monospace; border-radius: 10px;
           padding: .6rem .8rem; margin-bottom: 1rem; max-height: 160px; overflow: auto; white-space: pre-wrap; }
-.dr-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.dr-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
 @media (max-width: 900px) { .dr-cards { grid-template-columns: 1fr; } }
 .dr-card { background: #fff; border: 1px solid var(--line, #e2e8f0); border-radius: 14px; padding: 1rem 1.1rem; cursor: pointer; }
 .dr-card.on { border-color: var(--ink, #0f172a); box-shadow: 0 0 0 2px rgba(15, 23, 42, .08); }
