@@ -138,9 +138,23 @@ def log_event(action, detail, invoices=None, data=None):
         pass
 
 
-def history_log(limit=200):
+# ------------------------------------------------------------------ each user works in their own space
+# A user sees and changes only the invoices they made (created_by) and only their own history. The administrator
+# (or the PC app with no login) sees everyone's. owner=None means everyone; owner='ravi' means only Ravi's.
+def own_ids(ids, owner):
+    """The ids of these drafts that belong to owner (all of them for owner=None)."""
+    ids = [int(i) for i in ids or []]
+    if owner is None or not ids:
+        return ids
+    mine = {r["id"] for r in rows(f"SELECT id FROM drinv_drafts WHERE created_by=? AND id IN ({','.join('?' * len(ids))})",
+                                  (owner,) + tuple(ids))}
+    return [i for i in ids if i in mine]
+
+
+def history_log(limit=200, owner=None):
     out = []
-    for r in rows("SELECT id, at, user, action, detail, invoices FROM drinv_log ORDER BY id DESC LIMIT ?", (limit,)):
+    w, a = ("WHERE user=? ", (owner,)) if owner is not None else ("", ())
+    for r in rows(f"SELECT id, at, user, action, detail, invoices FROM drinv_log {w}ORDER BY id DESC LIMIT ?", a + (limit,)):
         r = dict(r)
         r["invoices"] = json.loads(r.get("invoices") or "[]")
         out.append(r)
@@ -150,10 +164,13 @@ def history_log(limit=200):
 GROUP_GAP_MIN = 15          # the same action by the same person within 15 minutes = one batch
 
 
-def history_groups(limit=2000, action="", day=""):
+def history_groups(limit=2000, action="", day="", owner=None):
     """The history as batches: e.g. 'Sent 15 invoices to Tally, 16356 to 16370, Rs 1,23,456' at 7:12-7:13 pm,
     each with every invoice as it was then (number, DR, PO, part, qty, packages, pieces, rate, GST, total ...)."""
     where, args = [], []
+    if owner is not None:
+        where.append("user=?")
+        args.append(owner)
     if action:
         where.append("action=?")
         args.append(action)
@@ -207,7 +224,9 @@ def history_groups(limit=2000, action="", day=""):
                         first=min(nos) if nos else "", last=max(nos) if nos else "",
                         total=round(sum(float(x.get("total") or 0) for x in items), 2),
                         taxable=round(sum(float(x.get("amount") or 0) for x in items), 2), plants=plants))
-    actions = [r["action"] for r in rows("SELECT action, COUNT(*) n FROM drinv_log GROUP BY action ORDER BY n DESC")]
+    actions = [r["action"] for r in rows("SELECT action, COUNT(*) n FROM drinv_log "
+                                         + ("WHERE user=? " if owner is not None else "")
+                                         + "GROUP BY action ORDER BY n DESC", (owner,) if owner is not None else ())]
     return dict(groups=out, actions=actions)
 
 
@@ -678,10 +697,13 @@ def add_pdf(name, data, inv_date=None, price_date=None):
     hist = history([x["part"] for x in lines])
     done = dr_invoiced({x["dr_no"] for x in lines})
     con = get_db()
-    made, skipped = 0, 0
+    made, skipped, others = 0, 0, set()
     for x in lines:
-        if one("SELECT id FROM drinv_drafts WHERE dr_no=? AND part=?", (x["dr_no"], x["part"])):
+        ex = one("SELECT id, created_by FROM drinv_drafts WHERE dr_no=? AND part=?", (x["dr_no"], x["part"]))
+        if ex:
             skipped += 1
+            if (ex.get("created_by") or "") != _user():
+                others.add(ex.get("created_by") or "someone else")
             continue
         h = hist.get(x["part"]) or {}
         rate = _rate(x["order_no"], x["part"], price_date or inv_date)
@@ -705,7 +727,7 @@ def add_pdf(name, data, inv_date=None, price_date=None):
     dr = lines[0]["dr_no"]
     msg = f"DR {dr}: {made} invoice draft{'s' if made != 1 else ''}"
     if skipped:
-        msg += f" ({skipped} already here)"
+        msg += f" ({skipped} already here" + (f", made by {', '.join(sorted(others))}" if others else "") + ")"
     if dr in done:
         msg += f" - already invoiced in Tally as {done[dr]}"
     from . import dqms_link
@@ -826,14 +848,24 @@ def recheck(ids=None):
     con.commit()
 
 
-def listing(status=""):
-    q = "SELECT * FROM drinv_drafts" + (" WHERE status=?" if status else "") + " ORDER BY status='sent', inv_no='', inv_no, id"
-    ds = [_row(r) for r in rows(q, (status,) if status else ())]
+def listing(status="", owner=None):
+    where, args = [], []
+    if status:
+        where.append("status=?")
+        args.append(status)
+    if owner is not None:
+        where.append("created_by=?")
+        args.append(owner)
+    w = (" WHERE " + " AND ".join(where)) if where else ""
+    q = "SELECT * FROM drinv_drafts" + w + " ORDER BY status='sent', inv_no='', inv_no, id"
+    ds = [_row(r) for r in rows(q, tuple(args))]
     _add_periods(ds)
     for d in ds:
         d["pack"] = parse_remarks(d.get("remarks"))
-    cnt = {r["status"]: r["n"] for r in rows("SELECT status, COUNT(*) n FROM drinv_drafts GROUP BY status")}
-    return dict(drafts=ds, counts=cnt, next_no=next_number(), config=public_config(), history=history_log(),
+    ow = (" WHERE created_by=?", (owner,)) if owner is not None else ("", ())
+    cnt = {r["status"]: r["n"] for r in rows(f"SELECT status, COUNT(*) n FROM drinv_drafts{ow[0]} GROUP BY status", ow[1])}
+    return dict(drafts=ds, counts=cnt, next_no=next_number(), config=public_config(), history=history_log(owner=owner),
+                everyone=owner is None,
                 price_dates=price_dates(), po_dates=po_dates(ds))
 
 

@@ -8,18 +8,34 @@ from ..http import ApiError
 from . import service
 
 
+def _owner(req):
+    """Whose invoices this person works on: None = everyone's (administrator, or no login), else their own."""
+    from .. import auth
+    w = auth.current(req.cookie) or {}
+    return None if w.get("admin") else (w.get("user") or "")
+
+
 def _ids(req):
     ids = (req.json or {}).get("ids") or []
     if not ids:
         raise ApiError("Pick at least one invoice")
-    return [int(i) for i in ids]
+    mine = service.own_ids(ids, _owner(req))
+    if not mine:
+        raise ApiError("Those invoices were made by another user")
+    return mine
+
+
+def _mine(req, did):
+    if not service.own_ids([did], _owner(req)):
+        raise ApiError("That invoice was made by another user")
+    return did
 
 
 @route("GET", r"/api/drafts")
 def drafts(req):
     if req.flag("recheck"):
         service.recheck()
-    return service.listing(req.arg("status"))
+    return service.listing(req.arg("status"), owner=_owner(req))
 
 
 @route("POST", r"/api/upload")
@@ -39,7 +55,7 @@ def upload(req):
 @route("POST", r"/api/drafts/(?P<id>\d+)")
 def edit(req):
     try:
-        return service.update(int(req.params["id"]), req.json or {})
+        return service.update(_mine(req, int(req.params["id"])), req.json or {})
     except ValueError as e:
         raise ApiError(str(e))
 
@@ -57,14 +73,14 @@ def number(req):
         service.number_from((req.json or {}).get("start"), _ids(req))
     except ValueError as e:
         raise ApiError(str(e))
-    return service.listing()
+    return service.listing(owner=_owner(req))
 
 
 @route("POST", r"/api/verify")
 def verify(req):
     b = req.json or {}
     bad = service.verify(_ids(req), on=b.get("on", True) is not False, force=bool(b.get("force")))
-    out = service.listing()
+    out = service.listing(owner=_owner(req))
     out["not_verified"] = bad
     return out
 
@@ -73,18 +89,18 @@ def verify(req):
 def price_date(req):
     b = req.json or {}
     service.set_price_date(_ids(req), (b.get("price_date") or "").strip())
-    return service.listing()
+    return service.listing(owner=_owner(req))
 
 
 @route("POST", r"/api/delete")
 def delete(req):
     service.remove(_ids(req))
-    return service.listing()
+    return service.listing(owner=_owner(req))
 
 
 @route("GET", r"/api/history")
 def history(req):
-    return service.history_groups(action=req.arg("action") or "", day=req.arg("day") or "")
+    return service.history_groups(action=req.arg("action") or "", day=req.arg("day") or "", owner=_owner(req))
 
 
 @route("POST", r"/api/config")
@@ -129,7 +145,7 @@ def send_plan(req):
 @route("POST", r"/api/tally-result")
 def tally_result(req):
     b = req.json or {}
-    return service.tally_result(int(b.get("id")), b.get("text") or "")
+    return service.tally_result(_mine(req, int(b.get("id"))), b.get("text") or "")
 
 
 @route("POST", r"/api/tally")
@@ -241,7 +257,7 @@ def tally_next(req):
 def assign_numbers(req):
     b = req.json or {}
     try:
-        r = service.assign_from_tally([int(i) for i in (b.get("ids") or [])], _text(b))
+        r = service.assign_from_tally(service.own_ids(b.get("ids") or [], _owner(req)), _text(b))
     except ValueError as e:
         raise ApiError(str(e))
     return r

@@ -91,7 +91,8 @@ function render() {
             return `<tr class="${d.status} main${sub ? ' has-sub' : ''}">
             <td><input type="checkbox" ${DI.ticked.has(d.id) ? 'checked' : ''} onchange="tick(${d.id}, this.checked)"></td>
             <td>${ed(d, 'inv_no', d.inv_no, '', 'placeholder="auto from Tally"')}
-                ${d.status === 'sent' ? `<div class="di-small">${dmy(d.inv_date)}</div>` : `<input class="ed small" type="date" value="${esc(d.inv_date)}" onchange="edit(${d.id}, 'inv_date', this.value)">`}</td>
+                ${d.status === 'sent' ? `<div class="di-small">${dmy(d.inv_date)}</div>` : `<input class="ed small" type="date" value="${esc(d.inv_date)}" onchange="edit(${d.id}, 'inv_date', this.value)">`}
+                ${DI.data.everyone && d.created_by ? `<div class="di-small" title="Made by">by ${esc(d.created_by)}</div>` : ''}</td>
             ${isManual(d) && d.status !== 'sent'
                 ? `<td><select class="ed small" style="max-width:100%" onchange="edit(${d.id}, 'plant', this.value)">${partyOptions(d.plant)}</select>
                     <span class="di-man" title="Invoice without a DR">Manual</span>
