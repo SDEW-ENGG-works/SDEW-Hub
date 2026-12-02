@@ -312,7 +312,7 @@ CREATE TABLE IF NOT EXISTS wipe_rows(
 MIGRATIONS = [
     ("po_headers", "source", "TEXT"),
     ("gp_tally_vouchers", "dr_no", "TEXT"),
-    ("drinv_drafts", "title", "TEXT"), ("drinv_drafts", "price_date", "TEXT"), ("drinv_drafts", "po_date", "TEXT"), ("drinv_log", "data", "TEXT"),
+    ("drinv_drafts", "title", "TEXT"), ("drinv_drafts", "price_date", "TEXT"), ("drinv_drafts", "po_date", "TEXT"), ("drinv_drafts", "extra", "TEXT"), ("drinv_log", "data", "TEXT"),
     ("run_lines", "old_src", "TEXT"),
     ("batches", "data", "BLOB"),
     ("chep_runs", "leap_status", "TEXT"), ("chep_runs", "leap_result", "TEXT"), ("chep_runs", "leap_at", "TEXT"),

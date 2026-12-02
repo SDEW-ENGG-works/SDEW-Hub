@@ -56,9 +56,16 @@ def push_invoice(d, cfg):
         old = q.one("SELECT inv_no, edits, run_id, file_name FROM invoices WHERE inv_no=?", (d["inv_no"],))
         if old and (old.get("run_id") or (old.get("file_name") or "") != SOURCE):
             return False
-        items = [dict(sl=1, part=d["part"], descr=d.get("descr") or d.get("item_name") or "", hsn="",
-                      qty=float(d.get("qty") or 0), uom=cfg.get("unit") or "QTY", rate=float(d.get("rate") or 0),
-                      amount=float(d.get("amount") or 0))]
+        try:
+            extra = json.loads(d.get("extra") or "[]") or []
+        except (TypeError, ValueError):
+            extra = []
+        lines = [dict(part=d["part"], descr=d.get("descr") or d.get("item_name"), qty=d.get("qty"), rate=d.get("rate"))] + \
+            [dict(part=x.get("part"), descr=x.get("descr") or x.get("item_name"), qty=x.get("qty"), rate=x.get("rate"))
+             for x in extra]
+        items = [dict(sl=i, part=x["part"] or "", descr=x["descr"] or "", hsn="", qty=float(x["qty"] or 0),
+                      uom=cfg.get("unit") or "QTY", rate=float(x["rate"] or 0),
+                      amount=round(float(x["qty"] or 0) * float(x["rate"] or 0), 2)) for i, x in enumerate(lines, 1)]
         con.execute(
             "INSERT INTO invoices(inv_no,inv_date,order_no,total,cgst,sgst,igst,packages,drs,items,consignee,warnings,"
             "edits,file_name,uploaded_at,run_id,eway,unit_size) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "

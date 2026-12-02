@@ -116,7 +116,7 @@ function render() {
                 : packCell(d)}</td>
             <td><span class="di-b ${d.status}${st === 'Ready' ? ' ready' : ''}">${st}</span>
                 ${d.verified_by && d.status !== 'draft' ? `<div class="di-small">${esc(d.verified_by)}</div>` : ''}</td>
-            </tr>` + (sub ? `<tr class="${d.status} sub"><td></td><td colspan="10"><div class="di-iss">${notes.map(i => `<span class="${i.level}">${esc(i.text).replace(/DR (\d{7,9})/g, (m, dr) => `<a href="#" onclick="findInvoice('${dr}');return false">DR ${dr}</a>`)}</span>`).join('')}
+            </tr>` + linesRow(d) + (sub ? `<tr class="${d.status} sub"><td></td><td colspan="10"><div class="di-iss">${notes.map(i => `<span class="${i.level}">${esc(i.text).replace(/DR (\d{7,9})/g, (m, dr) => `<a href="#" onclick="findInvoice('${dr}');return false">DR ${dr}</a>`)}</span>`).join('')}
                 ${d.tally_msg && d.status !== 'sent' ? `<span class="error">Tally: ${esc(d.tally_msg)}</span>` : ''}</div></td></tr>` : '');
         }).join('') + '</tbody>';
     if (was) {                 // the table was drawn again (a value was saved): stay in the same box
@@ -735,3 +735,40 @@ function partyOptions(cur) {
     return '<optgroup label="TAFE (DR plants)">' + o('MDU', 'MDU') + o('DBR', 'DBR') + '</optgroup><optgroup label="Other parties">' +
         Object.entries(parties()).map(([k, p]) => o(k, p.label)).join('') + '</optgroup>';
 }
+
+// several parts on one manual invoice: the row is part 1, these are parts 2, 3 ...
+function extraOf(d) { try { const x = JSON.parse(d.extra || '[]'); return Array.isArray(x) ? x : []; } catch (e) { return []; } }
+function linesRow(d) {
+    if (!isManual(d)) return '';
+    const ex = extraOf(d), sent = d.status === 'sent';
+    if (sent && !ex.length) return '';
+    const n2l = v => (v === null || v === undefined || v === '') ? '' : (+v).toFixed(2);
+    const inp = (i, f, v, ph, w, cls = '') => sent ? `<span>${esc(v ?? '')}</span>`
+        : `<input class="ed small ${cls}${v ? '' : ' miss'}" value="${esc(v ?? '')}" placeholder="${ph}" style="width:${w}"
+            onchange="editLine(${d.id}, ${i}, '${f}', this.value)">`;
+    const tq = [d, ...ex].reduce((a, x) => a + (parseFloat(x.qty) || 0), 0);
+    const rows = ex.map((x, k) => {
+        const i = k + 2, amt = (parseFloat(x.qty) || 0) * (parseFloat(x.rate) || 0);
+        return `<div class="di-line"><b>Part ${i}</b>${inp(i, 'part', x.part, 'Part no', '7.5rem')}
+            ${inp(i, 'item_name', x.item_name, 'Tally stock item', '16rem')}<span class="di-small">${esc(x.descr || '')}</span>
+            <label>Qty ${inp(i, 'qty', x.qty, 'qty', '4.5rem', 'num')}</label><label>Rate ${inp(i, 'rate', n2l(x.rate), 'rate', '5.5rem', 'num')}</label>
+            <span class="num">₹${amt ? amt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}</span>
+            ${sent ? '' : `<button class="di-x" title="Remove this part" onclick="delLine(${d.id}, ${i})">✕</button>`}</div>`;
+    }).join('');
+    return `<tr class="${d.status} sub lines"><td></td><td colspan="10"><div class="di-lines">${rows}
+        ${sent ? '' : `<button class="btn btn-secondary btn-sm di-addpart" onclick="addLine(${d.id})">+ Add part</button>`}
+        ${ex.length ? `<span class="di-small">${ex.length + 1} parts · total quantity ${tq}</span>` : ''}</div></td></tr>`;
+}
+async function lineOp(id, body) {
+    try {
+        await apiJson(`/api/drinv/drafts/${id}`, 'POST', body);
+        await loadDrafts();
+    } catch (e) { showToast(e.message, 'danger'); }
+}
+function editLine(id, i, field, value) { return lineOp(id, { line: i, field, value }); }
+async function addLine(id) {
+    await lineOp(id, { line_add: true });
+    const inputs = document.querySelectorAll(`input[onchange^="editLine(${id},"][onchange*="'part'"]`);
+    if (inputs.length) inputs[inputs.length - 1].focus();
+}
+function delLine(id, i) { return lineOp(id, { line_del: i }); }

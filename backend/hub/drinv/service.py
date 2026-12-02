@@ -408,12 +408,48 @@ def remarks_for(h, packages, dr_no, bin_type=""):
     return f"DR {dr_no}"
 
 
+def extra_lines(d):
+    """A manual invoice's 2nd, 3rd ... parts: [dict(part, item_name, descr, qty, rate)] (the 1st is the row itself)."""
+    try:
+        x = json.loads(d.get("extra") or "[]")
+        return x if isinstance(x, list) else []
+    except (TypeError, ValueError):
+        return []
+
+
+def all_lines(d):
+    return [dict(part=d.get("part"), item_name=d.get("item_name"), descr=d.get("descr"), qty=d.get("qty"),
+                 rate=d.get("rate"))] + extra_lines(d)
+
+
+def total_qty(d):
+    return sum(float(x.get("qty") or 0) for x in all_lines(d))
+
+
+def item_for_part(part):
+    """Tally's stock item for a part: from its newest invoice, else the stock item whose name starts with it."""
+    part = (part or "").strip().upper()
+    if not part:
+        return "", ""
+    h = history([part]).get(part) or {}
+    if h.get("item_name"):
+        return h["item_name"], ""
+    try:
+        r = one("SELECT item FROM gp_tally_stock WHERE item LIKE ? ORDER BY length(item) LIMIT 1", (part + " %",)) or \
+            one("SELECT item FROM gp_tally_stock WHERE item LIKE ? ORDER BY length(item) LIMIT 1", (part + "%",))
+    except Exception:  # noqa: BLE001
+        r = None
+    name = (r or {}).get("item") or ""
+    descr = name.split("-", 1)[1].strip() if "-" in name else ""
+    return name, descr
+
+
 def compute(d, cfg=None):
     """Totals of one draft (MDU: CGST + SGST, DBR: IGST), rounded to the rupee like Tally."""
     cfg = cfg or config()
     pl = plant_cfg(cfg, d.get("plant"))
-    amount = D(d.get("qty")) * D(d.get("rate"))
-    amount = amount.quantize(Decimal("0.01"), ROUND_HALF_UP)
+    amount = sum((D(x.get("qty")) * D(x.get("rate"))).quantize(Decimal("0.01"), ROUND_HALF_UP) for x in all_lines(d))
+    amount = Decimal(amount).quantize(Decimal("0.01"), ROUND_HALF_UP)
     g = D(d.get("gst_rate"))
     cgst = sgst = igst = Decimal(0)
     if pl.get("inter"):
@@ -468,11 +504,18 @@ def check(d, cfg=None, taken=None):
     elif dq and q < dq:
         add("warn", f"Part supply: {q:g} of the DR's {dq:g}")
     pk, pc = float(d.get("packages") or 0), float(d.get("pieces") or 0)
+    other = bool(PARTIES.get(d.get("plant") or ""))
+    q = total_qty(d)
     if not pk:
-        add("error", "No of packages not entered")
+        add("info" if other else "error", "No of packages not entered")
     if not pc:
-        add("error", "No of pieces not entered")
-    if pk and pc and abs(pk * pc - q) > 0.001:
+        add("info" if other else "error", "No of pieces not entered")
+    for i, x in enumerate(extra_lines(d), 2):
+        miss = [w for w, k in (("part", "part"), ("Tally item", "item_name"), ("quantity", "qty"), ("rate", "rate"))
+                if not x.get(k)]
+        if miss:
+            add("error", f"Part {i}: {', '.join(miss)} not entered")
+    if pk and pc and abs(pk * pc - q) > 0.001 and not extra_lines(d):
         add("warn", f"Packages × pieces = {pk * pc:g}, not the total {q:g}")
     if is_manual(d):
         if not d.get("part"):
@@ -526,8 +569,9 @@ def _manual_fill(d, part_changed=True):
         it = one("SELECT descr FROM po_items WHERE po_no=? AND part=?", (d.get("po_no") or "", part)) or \
             one("SELECT descr FROM po_items WHERE part=? LIMIT 1", (part,))
         h = history([part]).get(part) or {}
-        d["descr"] = (it or {}).get("descr") or d.get("descr") or ""
-        d["item_name"] = h.get("item_name") or d.get("item_name") or ""
+        name, dsc = item_for_part(part)
+        d["descr"] = (it or {}).get("descr") or dsc or d.get("descr") or ""
+        d["item_name"] = name or d.get("item_name") or ""
         other = PARTIES.get(d.get("plant") or "")
         d["gst_rate"] = float(other["gst"]) if other else (h.get("gst") or (18.0 if part in GST18 else 5.0))
         d["last_rate"], d["last_inv"] = h.get("last_rate"), h.get("last_inv")
@@ -549,7 +593,38 @@ def _party_defaults(d, code):
         d["party"] = p["party"]
 
 
+def _line_patch(d, patch):
+    """+ Add part / remove a part / change a part's part no, Tally item, quantity or rate (2nd, 3rd ... parts)."""
+    ex = extra_lines(d)
+    if patch.get("line_add"):
+        ex.append(dict(part="", item_name="", descr="", qty=None, rate=None))
+    if patch.get("line_del") is not None:
+        i = int(patch["line_del"]) - 2
+        if 0 <= i < len(ex):
+            ex.pop(i)
+    if patch.get("line") is not None and patch.get("field") in ("part", "item_name", "qty", "rate"):
+        i = int(patch["line"]) - 2
+        if 0 <= i < len(ex):
+            x, f, v = ex[i], patch["field"], patch.get("value")
+            if f in ("qty", "rate"):
+                x[f] = float(v) if str(v).strip() not in ("", "None") else None
+            elif f == "item_name":
+                x[f] = tally_item(str(v or "").strip(), x.get("part"))
+            else:
+                x["part"] = str(v or "").strip().upper()
+                name, dsc = item_for_part(x["part"])
+                it = one("SELECT descr FROM po_items WHERE po_no=? AND part=?", (d.get("po_no") or "", x["part"]))
+                x["item_name"] = name or x.get("item_name") or ""
+                x["descr"] = (it or {}).get("descr") or dsc or ""
+                r = _rate(d.get("po_no") or "", x["part"], d.get("price_date") or d.get("inv_date"))
+                if r is not None:
+                    x["rate"] = r
+    d["extra"] = json.dumps(ex) if ex else None
+
+
 def _manual_patch(d, patch):
+    if any(k in patch for k in ("line_add", "line_del", "line")):
+        _line_patch(d, patch)
     code = patch.get("plant")
     if code and code != d.get("plant") and (code in TAFE_PLANTS or code in PARTIES):
         _party_defaults(d, code)
@@ -1122,7 +1197,8 @@ def voucher_xml(d, cfg=None):
                 appid="" if pl.get("other") else tafe_key(d["po_no"], d["inv_no"], d["inv_date"]),
                 rate=f"{d['rate']:.2f}", part=d["part"])
     udf = "".join(_udf(t, ds, ix, vals[r]) for t, ds, ix, r in VOUCHER_UDF if vals.get(r) not in (None, ""))
-    item_udf = "".join(_udf(t, ds, ix, vals[r]) for t, ds, ix, r in ITEM_UDF if vals.get(r) not in (None, ""))
+    vals["qty"] = _num(total_qty(d))
+    lines = all_lines(d)
     od = (d.get("po_date") or "").replace("-", "") or PO_ORDER_DATE.get(d["po_no"]) or ""
     if not od:
         h = one("SELECT po_date FROM po_headers WHERE po_no=?", (d["po_no"],))
@@ -1131,11 +1207,24 @@ def voucher_xml(d, cfg=None):
     order = (f"<INVOICEORDERLIST.LIST>{f'<BASICORDERDATE>{od}</BASICORDERDATE>' if od else ''}"
              f"<BASICPURCHASEORDERNO>{_x(d['po_no'])}</BASICPURCHASEORDERNO></INVOICEORDERLIST.LIST>")
     # no <ORDERNO> on the item line: that links the item to a Tally SALES ORDER (see the 610.83 elbow, Nov 2026)
-    batch = (f"<BATCHALLOCATIONS.LIST>{f'<GODOWNNAME>{_x(godown)}</GODOWNNAME>' if godown else ''}"
-             f"<BATCHNAME>Primary Batch</BATCHNAME>"
-             f"{f'<DESTINATIONGODOWNNAME>{_x(godown)}</DESTINATIONGODOWNNAME>' if godown else ''}"
-             f"<AMOUNT>{amt:.2f}</AMOUNT><ACTUALQTY>{qty}</ACTUALQTY><BILLEDQTY>{qty}</BILLEDQTY>"
-             f"<BATCHRATE>{d['rate']:.2f}/{unit}</BATCHRATE></BATCHALLOCATIONS.LIST>")
+    items = ""
+    for x in lines:              # one inventory line per part (a manual invoice may have several)
+        xr = float(x.get("rate") or 0)
+        xa = float((D(x.get("qty")) * D(xr)).quantize(Decimal("0.01"), ROUND_HALF_UP))
+        xq = f" {_num(x.get('qty'))} {unit}"
+        iv = dict(rate=f"{xr:.2f}", part=x.get("part") or "")
+        item_udf = "".join(_udf(t, ds, ix, iv[r]) for t, ds, ix, r in ITEM_UDF if iv.get(r) not in (None, ""))
+        batch = (f"<BATCHALLOCATIONS.LIST>{f'<GODOWNNAME>{_x(godown)}</GODOWNNAME>' if godown else ''}"
+                 f"<BATCHNAME>Primary Batch</BATCHNAME>"
+                 f"{f'<DESTINATIONGODOWNNAME>{_x(godown)}</DESTINATIONGODOWNNAME>' if godown else ''}"
+                 f"<AMOUNT>{xa:.2f}</AMOUNT><ACTUALQTY>{xq}</ACTUALQTY><BILLEDQTY>{xq}</BILLEDQTY>"
+                 f"<BATCHRATE>{xr:.2f}/{unit}</BATCHRATE></BATCHALLOCATIONS.LIST>")
+        items += (f"<ALLINVENTORYENTRIES.LIST><STOCKITEMNAME>{_x(tally_item(x.get('item_name'), x.get('part')))}"
+                  f"</STOCKITEMNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>\n<ISLASTDEEMEDPOSITIVE>No</ISLASTDEEMEDPOSITIVE>\n"
+                  f"<RATE>{xr:.2f}/{unit}</RATE><AMOUNT>{xa:.2f}</AMOUNT><ACTUALQTY>{xq}</ACTUALQTY><BILLEDQTY>{xq}</BILLEDQTY>\n"
+                  f"{item_udf}{batch}\n<ACCOUNTINGALLOCATIONS.LIST><LEDGERNAME>{_x(sales)}</LEDGERNAME><ISDEEMEDPOSITIVE>No"
+                  f"</ISDEEMEDPOSITIVE><ISLASTDEEMEDPOSITIVE>No</ISLASTDEEMEDPOSITIVE><AMOUNT>{xa:.2f}</AMOUNT>"
+                  f"</ACCOUNTINGALLOCATIONS.LIST>\n</ALLINVENTORYENTRIES.LIST>\n")
     taxes = ""
     for led, v in ((cfg["cgst"], d["cgst"]), (cfg["sgst"], d["sgst"]), (cfg["igst"], d["igst"])):
         if v:
@@ -1155,13 +1244,7 @@ def voucher_xml(d, cfg=None):
 {udf}{party_led}
 <BILLALLOCATIONS.LIST><NAME>{_x(d['inv_no'])}</NAME><BILLTYPE>New Ref</BILLTYPE><AMOUNT>{-total:.2f}</AMOUNT></BILLALLOCATIONS.LIST>
 </LEDGERENTRIES.LIST>
-<ALLINVENTORYENTRIES.LIST><STOCKITEMNAME>{_x(tally_item(d['item_name'], d.get('part')))}</STOCKITEMNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
-<ISLASTDEEMEDPOSITIVE>No</ISLASTDEEMEDPOSITIVE>
-<RATE>{d['rate']:.2f}/{unit}</RATE><AMOUNT>{amt:.2f}</AMOUNT><ACTUALQTY>{qty}</ACTUALQTY><BILLEDQTY>{qty}</BILLEDQTY>
-{item_udf}{batch}
-<ACCOUNTINGALLOCATIONS.LIST><LEDGERNAME>{_x(sales)}</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><ISLASTDEEMEDPOSITIVE>No</ISLASTDEEMEDPOSITIVE><AMOUNT>{amt:.2f}</AMOUNT></ACCOUNTINGALLOCATIONS.LIST>
-</ALLINVENTORYENTRIES.LIST>
-{taxes}</VOUCHER>"""
+{items}{taxes}</VOUCHER>"""
 
 
 def import_xml(d, cfg=None):
