@@ -93,12 +93,15 @@ function render() {
             <td>${ed(d, 'inv_no', d.inv_no, '', 'placeholder="auto from Tally"')}
                 ${d.status === 'sent' ? `<div class="di-small">${dmy(d.inv_date)}</div>` : `<input class="ed small" type="date" value="${esc(d.inv_date)}" onchange="edit(${d.id}, 'inv_date', this.value)">`}</td>
             ${isManual(d) && d.status !== 'sent'
-                ? `<td><select class="ed small" onchange="edit(${d.id}, 'plant', this.value)">${['MDU', 'DBR'].map(p => `<option ${d.plant === p ? 'selected' : ''}>${p}</option>`).join('')}</select>
+                ? `<td><select class="ed small" style="max-width:100%" onchange="edit(${d.id}, 'plant', this.value)">${partyOptions(d.plant)}</select>
                     <span class="di-man" title="Invoice without a DR">Manual</span>
-                    <div class="di-small">PO ${ed(d, 'po_no', d.po_no, 'small' + (d.po_no ? '' : ' miss'), 'placeholder="PO no" style="width:6.5rem"')}</div></td>
+                    ${isOther(d) ? `<div class="di-small" style="font-weight:600;color:#334155" title="${esc(partyName(d.plant))}">${esc(partyLabel(d.plant))}</div>` : ''}
+                    <div class="di-small">PO ${ed(d, 'po_no', d.po_no, 'small' + (d.po_no ? '' : ' miss'), 'placeholder="PO no" style="width:6.5rem"')}</div>
+                    ${isOther(d) ? `<div class="di-small">PO date <input class="ed small" type="date" value="${esc(d.po_date || '')}" style="width:8.2rem"
+                        onchange="edit(${d.id}, 'po_date', this.value)"></div>` : ''}</td>
                    <td class="clip">${ed(d, 'part', d.part, 'small' + (d.part ? '' : ' miss'), `placeholder="Part no" data-nav="${d.id}:part" style="font-weight:600"`)}
                     <span class="di-small" title="${esc(d.descr || '')}">${esc(d.descr || '')}</span>`
-                : `<td><b>${esc(d.plant || '?')}</b> ${isManual(d) ? '<span class="di-man">Manual</span>' : `<span class="di-dr">DR ${esc(d.dr_no)}</span>`}<div class="di-small">PO ${esc(d.po_no)}</div></td>
+                : `<td><b title="${esc(partyName(d.plant))}">${esc(isOther(d) ? partyLabel(d.plant) : (d.plant || '?'))}</b> ${isManual(d) ? '<span class="di-man">Manual</span>' : `<span class="di-dr">DR ${esc(d.dr_no)}</span>`}<div class="di-small">PO ${esc(d.po_no)}</div></td>
             <td class="clip"><b>${esc(d.part)}</b> <span class="di-small" title="${esc(d.descr || '')}">${esc(d.descr || '')}</span>`}
                 ${ed(d, 'item_name', d.item_name, 'small' + (d.item_name ? '' : ' miss'), `placeholder="Tally stock item" title="${esc(d.item_name || '')}"`)}</td>
             <td><div class="trio">${box(d, 'qty', num(d.qty), 'Total', `DR qty ${num(d.dr_qty)}`)}${box(d, 'packages', num(d.packages), 'Pkgs', `DR: ${num(d.dr_req)} ${d.bin || ''}`)}${box(d, 'pieces', num(d.pieces), 'Pcs', `DR: ${num(d.dr_size)} each`)}</div>
@@ -717,4 +720,18 @@ async function addManual() {
         showToast('Manual invoice added - fill in the part, quantity and packing', 'success');
     } catch (e) { showToast(e.message, 'danger'); }
     setBusy(btn, false);
+}
+
+// manual invoices can also be for the other parties the office used to bill in Tally (TI, R&D, Spare, IBU, Sakthi, ...)
+function parties() { return (DI.data && DI.data.config && DI.data.config.parties) || {}; }
+function isOther(d) { return !!parties()[d && d.plant]; }
+function partyLabel(code) { const p = parties()[code]; return p ? p.label : code; }
+function partyName(code) {
+    const c = DI.data && DI.data.config, p = c && ((c.plants || {})[code] || (c.parties || {})[code]);
+    return p ? p.party : '';
+}
+function partyOptions(cur) {
+    const o = (v, l) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`;
+    return '<optgroup label="TAFE (DR plants)">' + o('MDU', 'MDU') + o('DBR', 'DBR') + '</optgroup><optgroup label="Other parties">' +
+        Object.entries(parties()).map(([k, p]) => o(k, p.label)).join('') + '</optgroup>';
 }

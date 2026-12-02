@@ -48,7 +48,7 @@ def _consignee(d, cfg):
 
 def push_invoice(d, cfg):
     """One invoice sent to Tally -> DQMS invoices (skipped when DQMS has it from a PDF or in a run)."""
-    if not d.get("inv_no"):
+    if not d.get("inv_no") or (d.get("plant") or "") not in ("MDU", "DBR"):   # DQMS: TAFE plants only
         return False
     try:
         q = _db()
@@ -96,7 +96,7 @@ def sync_all(drafts, cfg):
     n_inv = sum(1 for d in drafts if d.get("status") == "sent" and push_invoice(d, cfg))
     seen, lines = set(), []
     for d in drafts:
-        if str(d.get("dr_no") or "").startswith("MAN"):           # manual invoice: there is no DR
+        if str(d.get("dr_no") or "").startswith("MAN") or (d.get("plant") or "") not in ("MDU", "DBR"):
             continue
         k = (d["dr_no"], d["part"])
         if k not in seen:

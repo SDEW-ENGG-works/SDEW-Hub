@@ -34,6 +34,66 @@ EWAY_LIMIT = 50000
 MANUAL = "MAN"                   # dr_no of a manual invoice (no DR): MAN + a running number, never shown as a DR
 EDITABLE = ("inv_no", "inv_date", "qty", "pieces", "packages", "kgs", "rate", "remarks", "item_name", "gst_rate",
             "title", "price_date")
+# Other parties: the invoices the office used to type in Tally by hand (templates from their Tally invoices,
+# Dec 2026: OTHER PLANT INVOICE folder). Party / sales ledger names as they are in Tally's ledger list.
+_TN = dict(state="Tamil Nadu", inter=False, sales={"5": "GST SALES @ 5%", "12": "GST Sales 12%", "18": "GST Sales 18%",
+                                                   "28": "GST Sales 28%"})
+_SERVICE = {"18": "GST SERVICE @ 18"}
+PARTIES = dict(
+    TI=dict(_TN, label="TI Clean Mobility", party="M/S, TI CLEAN MOBILITY PRIVATE LIMITED",
+            address=["Survey No.780/1A1 and 782/2B", "GOLD PARKS PRIVATELIMITED kuthambakkam village,",
+                     "Chembarambakkam,", "Chennai - 602103"], pincode="602103", gstin="33AAJCT1836F1ZH",
+            place="Chennai", po_no="656PO005243", po_date="2026-07-29", title="MRP", gst=5),
+    RND=dict(_TN, label="TAFE R&D", party="6 - TRACTORS AND FARM EQUIPMENT LTD - R&D",
+             address=["RESEARCH & DEVELOPMENT", "R&D HUZU GARDEN, SEMBIAM", "CHENNAI - 600011"], pincode="600011",
+             gstin="33AAACT2761Q1Z1", place="Chennai", po_no="2040224954", po_date="2026-11-17", title="", gst=5),
+    SPARE=dict(_TN, label="TAFE Spare", party="TRACTORS AND FARM EQUIPMENT LTD  - SPARE",
+               address=["SPARE PARTS DEPARTMENT", "PARTS HUZUR GARDEN", "SEMBIAM CHENNAI 600011"], pincode="600011",
+               gstin="33AAACT2761Q1Z1", place="Chennai", po_no="1250002207", po_date="2017-07-04", title="MRP", gst=5),
+    IBU=dict(_TN, label="TAFE IBU", party="TRACTORS AND FARM EQUIPMENT LTD - IBU",
+             address=["INTERMATIONAL BUSINESS UNIT,", "HUZUR GARDENS SEMBIAM, CHENNAI", "600011"], pincode="600011",
+             gstin="33AAACT2761Q1Z1", place="Chennai", po_no="1080002068", po_date="2019-04-27", title="MRP", gst=5),
+    SAKTHI=dict(_TN, label="Sakthi Enterprises", party="SAKTHI ENTERPRISES",
+                address=["338- WOMEN INDUSTRIAL PARK,", "SIDCO, KATTUR, THIRMULLAIVOYAL,", "CHENNAI - 600062"],
+                pincode="600062", gstin="33AGIPR9572N1ZJ", place="Chennai", po_no="PO-00040", po_date="2026-09-12",
+                title="", gst=18),
+    JREHAB=dict(_TN, label="TAFE J Rehab", party="M/S, TRACTORS & FARM EQUIPMENT LIMITED - J REHAB",
+                address=["J REHAB CENTER, MADURAI THENI ROAD,", "NAGAMALAI, PUDUKOTTAI P.O,", "ALAMPATTI, MADURAI - 625019"],
+                pincode="625019", gstin="33AAACT2761Q1Z1", place="Madurai", po_no="JRC/EX-PO/00291/22-23",
+                po_date="2026-04-02", title="", gst=18),
+    SBM=dict(_TN, label="TAFE Sembium", party="Tractor and Farm Equpment Ltd - SEMBIUM",
+             address=["Huzur Gardens Sembiam", "Chennai - 600011"], pincode="600011", gstin="33AAACT2761Q1Z1",
+             place="Chennai", po_no="2100011063", po_date="2026-11-24", title="", gst=5),
+    SIMPSON=dict(_TN, label="Simpson & Co", party="SIMPSON AND COMPANY LTD",
+                 address=["NO 5/186", "MAHABALIPURAM ROAD", "OKKIAM THORAIPAKKAM", "CHENNAI"], pincode="600097",
+                 gstin="33AAACS4909F1ZN", place="Chennai", po_no="5400000533", po_date="2026-11-17", title="MRP", gst=18),
+    VIBGYOR=dict(_TN, label="Vibgyor Automotive (service)", party="VIBGYOR AUTOMOTIVE PRIVATE LIMITED", sales=_SERVICE,
+                 address=["NO : S- 7, SIPCOT INDUSTRIAL PARK, PILLAIPAKKAM,", "SRIPERUMBUTHUR, CHENNAI - 602105"],
+                 pincode="602105", gstin="33AABCV8719K1Z0", place="Chennai", po_no="VJ26734", po_date="2026-04-01",
+                 title="", gst=18),
+    REUTTER=dict(_TN, label="Reutter (service)", party="REUTTER INNOVATIVE CLOSURE TECHNOLOGIES P LTD", sales=_SERVICE,
+                 address=["31, N.P, SIDCO INDUSTRIAL ESTATE AMBATTUR,", "CHENNAI - 600 098"], pincode="600098",
+                 gstin="33AAFCR2687G1ZA", place="Chennai", po_no="20240925/1A", po_date="2024-09-25", title="", gst=18),
+    VINAYAKA=dict(_TN, label="Sri Vinayaka Engg (service)", party="SRI VINAYAKA ENGINEERING", sales=_SERVICE,
+                  address=["D.P. NO. T212B, SIDCO WOMENS INDUSTRIAL PARK,", "VELLANUR PANCHAYAT, KATTUR VILLAGE,",
+                           "THIRUMULLAIVOYAL, CHENNAI - 600062"], pincode="600062", gstin="33AAWPE4376K1Z8",
+                  place="Chennai", po_no="SVE/2526/0004", po_date="2025-09-29", title="", gst=18),
+    TMTL=dict(label="TAFE Motors (TMTL, Bhopal)", party="TAFE MOTORS & TRACTORS LIMITED", inter=True,
+              state="Madhya Pradesh", sales={"5": "GST SALES INTERSTATE @ 5%", "12": "GST SALES INTERSTATE @ 12%",
+                                             "18": "GST SALES INTERSTATE @ 18%"},
+              address=["PLOT NO : 1, MANDIDEEP- RAISEN,", "MANDIDEEP OPERATIONS, BHOPAL-", "462046"], pincode="462046",
+              gstin="23AACCT2459B1ZS", place="Bhopal", po_no="5540005374", po_date="2021-05-29", title="MRP", gst=5),
+)
+for _k, _v in PARTIES.items():
+    _v["other"] = True
+TAFE_PLANTS = ("MDU", "DBR")
+
+
+def plant_cfg(cfg, code):
+    """A TAFE plant (MDU / DBR) or one of the other parties (manual invoices)."""
+    return cfg["plants"].get(code or "") or (cfg.get("parties") or {}).get(code or "") or {}
+
+
 DEFAULT_TITLE = "KANBAN"
 VENDOR_CODE = "DS1615"           # SDEW's TAFE vendor code (TAFE Key ID: DS1615$PO$invoice$date)
 
@@ -173,6 +233,7 @@ def r2(v):
 
 def config():
     c = json.loads(json.dumps(DEFAULT))
+    c["parties"] = json.loads(json.dumps(PARTIES))
     saved = get_setting(CFG_KEY) or {}
     for k, v in saved.items():
         if k == "plants":
@@ -350,7 +411,7 @@ def remarks_for(h, packages, dr_no, bin_type=""):
 def compute(d, cfg=None):
     """Totals of one draft (MDU: CGST + SGST, DBR: IGST), rounded to the rupee like Tally."""
     cfg = cfg or config()
-    pl = cfg["plants"].get(d.get("plant") or "", {})
+    pl = plant_cfg(cfg, d.get("plant"))
     amount = D(d.get("qty")) * D(d.get("rate"))
     amount = amount.quantize(Decimal("0.01"), ROUND_HALF_UP)
     g = D(d.get("gst_rate"))
@@ -372,7 +433,7 @@ def check(d, cfg=None, taken=None):
     cfg = cfg or config()
     out = []
     add = lambda lv, t: out.append(dict(level=lv, text=t))  # noqa: E731
-    if d.get("plant") not in cfg["plants"]:
+    if not plant_cfg(cfg, d.get("plant")):
         add("error", f"PO {d.get('po_no')} is not in the hub's PO data (no plant) - fetch it in Masters > PO master")
     if not d.get("rate") and not (is_manual(d) and not d.get("part")):
         add("error", f"No price for {d.get('part')} on PO {d.get('po_no')} on {d.get('inv_date')}"
@@ -467,7 +528,8 @@ def _manual_fill(d, part_changed=True):
         h = history([part]).get(part) or {}
         d["descr"] = (it or {}).get("descr") or d.get("descr") or ""
         d["item_name"] = h.get("item_name") or d.get("item_name") or ""
-        d["gst_rate"] = h.get("gst") or (18.0 if part in GST18 else 5.0)
+        other = PARTIES.get(d.get("plant") or "")
+        d["gst_rate"] = float(other["gst"]) if other else (h.get("gst") or (18.0 if part in GST18 else 5.0))
         d["last_rate"], d["last_inv"] = h.get("last_rate"), h.get("last_inv")
     r = _rate(d.get("po_no") or "", part, d.get("price_date") or d.get("inv_date"))
     d["rate_po"] = r
@@ -475,15 +537,28 @@ def _manual_fill(d, part_changed=True):
         d["rate"] = r
 
 
+def _party_defaults(d, code):
+    """Switch a manual invoice to a TAFE plant or another party: its PO, PO date, title and GST."""
+    d["plant"] = code
+    if code in TAFE_PLANTS:
+        d["po_no"], d["po_date"], d["title"] = _po_of(code), None, DEFAULT_TITLE
+    else:
+        p = PARTIES[code]
+        d["po_no"], d["po_date"], d["title"] = p["po_no"], p["po_date"], p["title"]
+        d["gst_rate"] = float(p["gst"])
+        d["party"] = p["party"]
+
+
 def _manual_patch(d, patch):
-    if patch.get("plant") in ("MDU", "DBR") and patch["plant"] != d.get("plant"):
-        d["plant"] = patch["plant"]
-        if "po_no" not in patch:
-            d["po_no"] = _po_of(d["plant"])
+    code = patch.get("plant")
+    if code and code != d.get("plant") and (code in TAFE_PLANTS or code in PARTIES):
+        _party_defaults(d, code)
     if "po_no" in patch:
         d["po_no"] = str(patch["po_no"] or "").strip()
-        if d["po_no"] and _plant(d["po_no"]):
+        if d["po_no"] and d.get("plant") in TAFE_PLANTS and _plant(d["po_no"]) in TAFE_PLANTS:
             d["plant"] = _plant(d["po_no"])
+    if "po_date" in patch:
+        d["po_date"] = (patch.get("po_date") or "").strip() or None
     if "descr" in patch:
         d["descr"] = str(patch["descr"] or "").strip()
     if "part" in patch or "po_no" in patch or "plant" in patch:
@@ -495,7 +570,7 @@ def _manual_patch(d, patch):
 def add_manual(plant="", inv_date=None, price_date=None):
     """+ Manual invoice: a blank invoice with no DR (office fills part, quantity, packing ...), numbered and sent
     to Tally like the others, so the invoice numbers stay one unbroken run."""
-    plant = plant if plant in ("MDU", "DBR") else "MDU"
+    plant = plant if plant in TAFE_PLANTS or plant in PARTIES else "MDU"
     inv_date = inv_date or date.today().isoformat()
     con = get_db()
     n = 1 + max([int(r["dr_no"][len(MANUAL):]) for r in rows("SELECT dr_no FROM drinv_drafts WHERE dr_no LIKE ?",
@@ -505,6 +580,7 @@ def add_manual(plant="", inv_date=None, price_date=None):
              packages=None, kgs="", rate=None, rate_po=None, remarks="", status="draft", file_name="manual",
              created_by=_user(), created_at=_now(), title=DEFAULT_TITLE,
              price_date=price_date if price_date and price_date != inv_date else None)
+    _party_defaults(d, plant)
     compute(d)
     d["issues"] = json.dumps(check(d))
     cols = list(d)
@@ -512,7 +588,8 @@ def add_manual(plant="", inv_date=None, price_date=None):
                 tuple(d[c] for c in cols))
     con.commit()
     r = one("SELECT * FROM drinv_drafts WHERE dr_no=?", (d["dr_no"],))
-    log_event("Manual invoice", f"New manual invoice (no DR) for {plant}", [f"Manual {plant}"], [snap(r)])
+    who = plant if plant in TAFE_PLANTS else PARTIES[plant]["party"]
+    log_event("Manual invoice", f"New manual invoice (no DR) for {who}", [f"Manual {plant}"], [snap(r)])
     return _row(r)
 
 
@@ -688,7 +765,7 @@ def listing(status=""):
 def public_config():
     c = config()
     t = c.get("templates") or {}
-    return dict(vtype=c["vtype"], company=c["company"], plants=c["plants"],
+    return dict(vtype=c["vtype"], company=c["company"], plants=c["plants"], parties=c.get("parties") or {},
                 learned={p: dict(from_inv=v.get("from_inv"), at=v.get("at"), fields=[f["desc"] for f in v.get("udf", [])],
                                  address=bool(v.get("has_address")))
                          for p, v in t.items()},
@@ -1029,7 +1106,9 @@ def tafe_key(po_no, inv_no, inv_date):
 
 def voucher_xml(d, cfg=None):
     cfg = cfg or config()
-    pl = cfg["plants"][d["plant"]]
+    pl = plant_cfg(cfg, d["plant"])
+    if not pl:
+        raise ValueError(f"Unknown plant / party {d['plant']}")
     unit = cfg["unit"]
     godown = cfg.get("godown") or ""
     sales = pl["sales"].get(_num(d["gst_rate"])) or pl["sales"].get(str(int(d["gst_rate"])))
@@ -1038,12 +1117,13 @@ def voucher_xml(d, cfg=None):
     amt, total = d["amount"], d["total"]
     qty = f" {_num(d['qty'])} {unit}"
     vals = dict(po=d["po_no"], pieces=_num(d["pieces"]), packages=_num(d["packages"]), qty=_num(d["qty"]),
-                title=d.get("title") or DEFAULT_TITLE, durgaparty=pl.get("durgaparty") or "",
-                appid=tafe_key(d["po_no"], d["inv_no"], d["inv_date"]),
+                title=(d.get("title") if d.get("title") is not None else DEFAULT_TITLE),
+                durgaparty=pl.get("durgaparty") or "",
+                appid="" if pl.get("other") else tafe_key(d["po_no"], d["inv_no"], d["inv_date"]),
                 rate=f"{d['rate']:.2f}", part=d["part"])
     udf = "".join(_udf(t, ds, ix, vals[r]) for t, ds, ix, r in VOUCHER_UDF if vals.get(r) not in (None, ""))
     item_udf = "".join(_udf(t, ds, ix, vals[r]) for t, ds, ix, r in ITEM_UDF if vals.get(r) not in (None, ""))
-    od = PO_ORDER_DATE.get(d["po_no"]) or ""
+    od = (d.get("po_date") or "").replace("-", "") or PO_ORDER_DATE.get(d["po_no"]) or ""
     if not od:
         h = one("SELECT po_date FROM po_headers WHERE po_no=?", (d["po_no"],))
         mm = re.match(r"(\d\d)\.(\d\d)\.(\d{4})", (h or {}).get("po_date") or "")
