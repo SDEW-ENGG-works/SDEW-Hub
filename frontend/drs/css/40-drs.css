@@ -41,14 +41,6 @@
 .dr-split i { font-style: normal; font-weight: 700; color: #94a3b8; font-size: 1rem; }
 .dr-split .tot b { color: #0369a1; }
 
-/* Pending DRs | History tabs */
-.dr-tabs { display: flex; gap: .3rem; margin: 0 0 1rem; border-bottom: 1px solid var(--line, #e2e8f0); }
-.dr-tab { border: 0; background: none; padding: .55rem 1rem; font: inherit; font-size: .9rem; font-weight: 600; color: var(--muted, #64748b);
-          cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
-.dr-tab.on { color: var(--ink, #0f172a); border-bottom-color: var(--ink, #0f172a); }
-.dr-tab b { display: inline-block; min-width: 1.2rem; margin-left: .25rem; padding: 0 .35rem; border-radius: 999px; background: #e2e8f0;
-            font-size: .72rem; color: var(--ink, #0f172a); }
-.dr-tab b:empty { display: none; }
 .btn-sm { padding: .25rem .65rem; font-size: .78rem; }
 
 /* DR period: from -> to, and today */

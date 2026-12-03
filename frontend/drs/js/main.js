@@ -147,13 +147,13 @@ function dayName(iso) {
     return isNaN(d) ? '' : d.toLocaleDateString('en-IN', { weekday: 'short' });
 }
 
-// Pending DRs | History tabs
-function showTab(k) {
-    ['pending', 'history'].forEach(x => {
-        document.getElementById('pane-' + x).style.display = x === k ? '' : 'none';
-        document.getElementById('tab-' + x).classList.toggle('on', x === k);
-    });
-    if (k === 'history') loadHistory();
+// navbar: Pending DRs | History (same as the other pages)
+function switchView(name) {
+    document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
+    document.getElementById(`${name}-view`).classList.add('active');
+    document.getElementById(`nav-${name}-btn`).classList.add('active');
+    if (name === 'history') loadHistory();
 }
 
 // History: every PEN sheet Excel downloaded, with its time, stored by the server
@@ -161,7 +161,7 @@ async function loadHistory() {
     let r;
     try { r = await api('/api/drs/history'); } catch (e) { return showToast(e.message, 'danger'); }
     const items = r.items || [];
-    document.getElementById('hist-n').textContent = items.length || '';
+    document.getElementById('hist-n').textContent = items.length;
     const kb = n => n ? `${Math.max(1, Math.round(n / 1024))} KB` : '';
     const tm = iso => { const x = new Date(iso); return isNaN(x) ? '' : x.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }); };
     document.getElementById('hist-table').innerHTML = items.length
