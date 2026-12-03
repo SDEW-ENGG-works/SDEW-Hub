@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
     <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
     <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
-    <link rel="stylesheet" href="css/40-drs.css?v=39f1822896">
+    <link rel="stylesheet" href="css/40-drs.css?v=c2e8a91d55">
     <link rel="stylesheet" href="/css/hub.css?v=37c6e7d030">
     <script src="/js/hubbar.js?v=e33d32273b"></script>
 </head>
@@ -29,6 +29,11 @@
         </header>
 
         <section class="view-section active" id="drs-view">
+            <div class="dr-tabs" role="tablist">
+                <button class="dr-tab on" id="tab-pending" onclick="showTab('pending')">Pending DRs</button>
+                <button class="dr-tab" id="tab-history" onclick="showTab('history')">History <b id="hist-n"></b></button>
+            </div>
+            <div id="pane-pending">
             <div class="section-header">
                 <div>
                     <h2>Pending DRs</h2>
@@ -57,12 +62,27 @@
                 <div class="table-wrapper"><table class="data-table compact" id="dr-table"></table></div>
                 <p class="hint" id="dr-foot"></p>
             </div>
+            </div>
+
+            <div id="pane-history" style="display:none">
+                <div class="section-header">
+                    <div>
+                        <h2>Downloaded DR Excels</h2>
+                        <p class="section-desc">Every Excel (PEN sheet) downloaded from this page, kept with the date and time it was
+                            downloaded - the same file can be downloaded again here. Only the downloaded Excels are kept.</p>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="table-wrapper"><table class="data-table compact" id="hist-table"></table></div>
+                    <p class="hint" id="hist-foot"></p>
+                </div>
+            </div>
         </section>
     </div>
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
-    <script src="js/main.js?v=a5db5a400c"></script>
+    <script src="js/main.js?v=b7d1e2f3a4"></script>
 </body>
 
 </html>

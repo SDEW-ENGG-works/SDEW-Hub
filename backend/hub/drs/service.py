@@ -156,7 +156,7 @@ def _age(iso, today):
 def summary():
     """Per plant: pending DR count, quantity, by status, by age, by part; and the pending lines."""
     from ..services.cache import cached
-    return cached("drs.summary", ("tafe_drs",), _summary, extra=date.today().isoformat() + "|v3")
+    return cached("drs.summary", ("tafe_drs",), _summary, extra=date.today().isoformat() + "|v4")
 
 
 def _summary():
@@ -204,7 +204,7 @@ def _summary():
     return dict(plants=out, total=tot, pending=pending, statuses=list(PENDING), days=DAYS, labels=LABELS,
                 order=list(PLANTS),
                 fetched=get_setting("drs.fetched"), stale_hours=STALE_HOURS,
-                since=(today - timedelta(days=DAYS - 1)).isoformat())
+                since=(today - timedelta(days=DAYS - 1)).isoformat(), today=today.isoformat())
 
 
 def is_stale():
@@ -285,3 +285,27 @@ def excel(plant=""):
     wb.save(buf)
     name = f"{plant + ' ' if plant in PLANTS else ''}PEN {stamp}.xlsx"
     return name, buf.getvalue()
+
+
+def keep_download(plant, name, data):
+    """Keeps a downloaded PEN sheet (with its time, who, the DR count and the DR period) for the History tab."""
+    from ..db import CURRENT_USER
+    d = summary()
+    lines = [r for r in d["pending"] if plant not in PLANTS or r["plant"] == plant]
+    con = get_db()
+    con.execute("INSERT INTO drs_downloads(at, name, plant, user, drs, qty, since, upto, fetched, size, data) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (datetime.now().isoformat(timespec="seconds"), name, plant if plant in PLANTS else "",
+                 CURRENT_USER.get() or "", len(lines), sum(r["qty"] or 0 for r in lines), d["since"],
+                 date.today().isoformat(), d.get("fetched"), len(data), data))
+    con.commit()
+
+
+def downloads():
+    return rows("SELECT id, at, name, plant, user, drs, qty, since, upto, fetched, size FROM drs_downloads "
+                "ORDER BY at DESC, id DESC LIMIT 500")
+
+
+def download_file(i):
+    r = rows("SELECT name, data FROM drs_downloads WHERE id=?", (i,))
+    return r[0] if r else None

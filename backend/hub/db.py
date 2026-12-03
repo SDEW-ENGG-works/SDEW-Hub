@@ -282,6 +282,11 @@ CREATE TABLE IF NOT EXISTS tafe_drs(
     bin TEXT, req_units REAL, unit_size REAL, qty REAL, inv_qty REAL, bal_qty REAL, gap_reason TEXT, status TEXT,
     delivery_type TEXT, departure TEXT, arrival TEXT, closed_on TEXT, fetched_at TEXT, PRIMARY KEY(dr_no, part));
 CREATE INDEX IF NOT EXISTS ix_tafe_drs_plant_date ON tafe_drs(plant, issue_date);
+-- every Pending DRs Excel (PEN sheet) downloaded, kept with its time (History tab)
+CREATE TABLE IF NOT EXISTS drs_downloads(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, name TEXT, plant TEXT, user TEXT, drs INTEGER, qty REAL,
+    since TEXT, upto TEXT, fetched TEXT, size INTEGER, data BLOB);
+CREATE INDEX IF NOT EXISTS ix_drs_downloads_at ON drs_downloads(at);
 
 -- ---------- Logins (Admin page) ----------
 CREATE TABLE IF NOT EXISTS users(

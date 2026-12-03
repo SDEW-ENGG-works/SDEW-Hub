@@ -40,3 +40,24 @@
 .dr-split em { font-style: normal; font-size: .7rem; color: var(--muted, #64748b); }
 .dr-split i { font-style: normal; font-weight: 700; color: #94a3b8; font-size: 1rem; }
 .dr-split .tot b { color: #0369a1; }
+
+/* Pending DRs | History tabs */
+.dr-tabs { display: flex; gap: .3rem; margin: 0 0 1rem; border-bottom: 1px solid var(--line, #e2e8f0); }
+.dr-tab { border: 0; background: none; padding: .55rem 1rem; font: inherit; font-size: .9rem; font-weight: 600; color: var(--muted, #64748b);
+          cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.dr-tab.on { color: var(--ink, #0f172a); border-bottom-color: var(--ink, #0f172a); }
+.dr-tab b { display: inline-block; min-width: 1.2rem; margin-left: .25rem; padding: 0 .35rem; border-radius: 999px; background: #e2e8f0;
+            font-size: .72rem; color: var(--ink, #0f172a); }
+.dr-tab b:empty { display: none; }
+.btn-sm { padding: .25rem .65rem; font-size: .78rem; }
+
+/* DR period: from -> to, and today */
+.dr-range { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .45rem; }
+.dr-range .rg { display: inline-flex; align-items: baseline; gap: .4rem; padding: .3rem .7rem; background: #fff;
+                border: 1px solid var(--line, #e2e8f0); border-radius: 8px; }
+.dr-range .rg small { font-size: .66rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted, #64748b); }
+.dr-range .rg b { font-size: .92rem; }
+.dr-range .rg.today { background: #ecfdf5; border-color: #a7f3d0; margin-left: .4rem; }
+.dr-range .rg.today b { color: #047857; }
+.dr-range i { font-style: normal; color: #94a3b8; font-weight: 700; }
+.dr-range .rg-n { font-size: .78rem; color: var(--muted, #64748b); }

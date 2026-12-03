@@ -16,10 +16,15 @@ async function load(auto = true) {
 function render() {
     const d = DR.data;
     const f = d.fetched ? new Date(d.fetched) : null;
-    document.getElementById('dr-when').innerHTML = f
+    const today = d.today || todayIsoDr();
+    document.getElementById('dr-when').innerHTML = `<div class="dr-range">
+            <span class="rg"><small>From</small><b>${dmy(d.since)}</b></span><i>→</i>
+            <span class="rg"><small>To</small><b>${dmy(today)}</b></span>
+            <span class="rg today"><small>Today</small><b>${esc(dayName(today))} ${dmy(today)}</b></span>
+            <span class="rg-n">${d.days} days of DRs</span></div>` + (f
         ? `Fetched from TAFE Channel <b>${esc(f.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}</b>
-           ${d.stale ? '<span class="old">· older than ' + d.stale_hours + ' hours</span>' : ''} · DRs issued ${dmy(d.since)} to today`
-        : 'Not fetched from TAFE Channel yet - press Fetch now.';
+           ${d.stale ? '<span class="old">· older than ' + d.stale_hours + ' hours</span>' : ''}`
+        : 'Not fetched from TAFE Channel yet - press Fetch now.');
     const card = (key, title, p) => {
         const a = p.age || {}, tot = Object.values(a).reduce((x, y) => x + y, 0) || 1;
         const sts = d.statuses.map(s => (p.status || {})[s] ? `${stb(s)}<b style="font-size:.78rem">${p.status[s]}</b>` : '').join(' ');
@@ -27,10 +32,10 @@ function render() {
             <h3>${title}</h3>
             <div class="big">${p.pending || 0}<small>pending DRs</small></div>
             ${(() => {   // today's DRs + the older ones = the total, DRs and nos
-                const t = todayIsoDr(), ls = d.pending.filter(r => !key || r.plant === key);
+                const t = d.today || todayIsoDr(), ls = d.pending.filter(r => !key || r.plant === key);
                 const tn = ls.filter(r => r.issue_date === t), on = ls.filter(r => r.issue_date !== t);
                 const sq = a => q0(a.reduce((x, r) => x + (r.qty || 0), 0));
-                return `<div class="dr-split"><span><small>Today</small><b>${tn.length}</b><em>${sq(tn)} nos</em></span><i>+</i>
+                return `<div class="dr-split"><span><small>Today · ${dmy(t).slice(0, 5)}</small><b>${tn.length}</b><em>${sq(tn)} nos</em></span><i>+</i>
                     <span><small>Old</small><b>${on.length}</b><em>${sq(on)} nos</em></span><i>=</i>
                     <span class="tot"><small>Total</small><b>${ls.length}</b><em>${sq(ls)} nos</em></span></div>`;
             })()}
@@ -131,9 +136,45 @@ async function fetchNow(auto = false) {
 }
 
 // the office's own pending sheet (MDU PEN 01-12-2026 ...): the plant chosen above, or all
-function downloadPen(btn) {
+async function downloadPen(btn) {
     const t = new Date(), stamp = `${String(t.getDate()).padStart(2, '0')}-${String(t.getMonth() + 1).padStart(2, '0')}-${t.getFullYear()}`;
-    downloadFile(`/api/drs/excel${DR.plant ? `?plant=${DR.plant}` : ''}`, btn, `${DR.plant ? DR.plant + ' ' : ''}PEN ${stamp}.xlsx`);
+    const ok = await downloadFile(`/api/drs/excel${DR.plant ? `?plant=${DR.plant}` : ''}`, btn, `${DR.plant ? DR.plant + ' ' : ''}PEN ${stamp}.xlsx`);
+    if (ok) loadHistory();      // the server kept this download: show it in History
+}
+
+function dayName(iso) {
+    const d = new Date(iso + 'T00:00:00');
+    return isNaN(d) ? '' : d.toLocaleDateString('en-IN', { weekday: 'short' });
+}
+
+// Pending DRs | History tabs
+function showTab(k) {
+    ['pending', 'history'].forEach(x => {
+        document.getElementById('pane-' + x).style.display = x === k ? '' : 'none';
+        document.getElementById('tab-' + x).classList.toggle('on', x === k);
+    });
+    if (k === 'history') loadHistory();
+}
+
+// History: every PEN sheet Excel downloaded, with its time, stored by the server
+async function loadHistory() {
+    let r;
+    try { r = await api('/api/drs/history'); } catch (e) { return showToast(e.message, 'danger'); }
+    const items = r.items || [];
+    document.getElementById('hist-n').textContent = items.length || '';
+    const kb = n => n ? `${Math.max(1, Math.round(n / 1024))} KB` : '';
+    const tm = iso => { const x = new Date(iso); return isNaN(x) ? '' : x.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }); };
+    document.getElementById('hist-table').innerHTML = items.length
+        ? `<thead><tr><th class="num">#</th><th>Downloaded on</th><th>Time</th><th>File</th><th>Plant</th><th class="num">Pending DRs</th>
+            <th class="num">Quantity</th><th>DRs from</th><th>DRs to</th><th>By</th><th></th></tr></thead><tbody>` +
+          items.map((x, i) => `<tr><td class="num muted">${items.length - i}</td><td><b>${dmy((x.at || '').slice(0, 10))}</b></td>
+            <td>${esc(tm(x.at))}</td><td>${esc(x.name)} <span class="muted">${kb(x.size)}</span></td><td>${esc(x.plant || 'All')}</td>
+            <td class="num"><b>${x.drs ?? ''}</b></td><td class="num">${q0(x.qty)}</td><td>${dmy(x.since)}</td><td>${dmy(x.upto)}</td>
+            <td>${esc(x.user || '')}</td>
+            <td><button class="btn btn-secondary btn-sm" onclick="downloadFile('/api/drs/history/${x.id}', this, '${esc(x.name)}')">Download</button></td></tr>`).join('') + '</tbody>'
+        : '<tbody><tr><td class="muted" style="padding:1rem">No Excel downloaded yet. Each time Download Excel (PEN sheet) is pressed, the file is kept here with its time.</td></tr></tbody>';
+    document.getElementById('hist-foot').textContent = items.length ? `${items.length} download(s) kept.` : '';
 }
 
 load();
+loadHistory();

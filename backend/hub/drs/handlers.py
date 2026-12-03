@@ -4,6 +4,9 @@
   POST /api/drs/refresh     fetch from TAFE Channel now; body {"done": [...]} carries on where the last call stopped
   GET  /api/drs/export      the pending lines as CSV
   GET  /api/drs/excel       the pending sheet in SDEW's own format (MDU / DBR PEN dd-mm-yyyy), ?plant=
+                            (each download is kept in drs_downloads, with its time: the History tab)
+  GET  /api/drs/history     the Excel files downloaded so far, newest first (no file contents)
+  GET  /api/drs/history/<id> one of them again, the same file as downloaded then
 """
 import csv
 import io
@@ -56,7 +59,28 @@ def export(req):
 @route("GET", r"/api/excel")
 def excel(req):
     """SDEW's own pending sheet format (MDU PEN dd-mm-yyyy ...): ?plant=MDU / DBR / MEX / SBM / IBU, or all."""
-    name, data = service.excel(req.arg("plant") or "")
+    plant = req.arg("plant") or ""
+    name, data = service.excel(plant)
+    try:
+        service.keep_download(plant, name, data)
+    except Exception:  # noqa: BLE001 - the download must not fail because the history could not be written
+        import traceback
+        traceback.print_exc()
     resp = Response(data, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     resp.headers["Content-Disposition"] = f'attachment; filename="{name}"'
+    return resp
+
+
+@route("GET", r"/api/history")
+def history(req):
+    return dict(items=service.downloads())
+
+
+@route("GET", r"/api/history/(?P<id>\d+)")
+def history_file(req):
+    r = service.download_file(int(req.params["id"]))
+    if not r:
+        raise ApiError("That download is not in the history any more.", 404)
+    resp = Response(bytes(r["data"]), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp.headers["Content-Disposition"] = f'attachment; filename="{r["name"]}"'
     return resp
