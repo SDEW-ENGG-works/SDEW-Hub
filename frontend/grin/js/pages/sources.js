@@ -202,6 +202,7 @@ async function tallyPull() {
         await apiJson('/api/grin/tally/done', 'POST', { invoices: total, from, to, host });
         badge.className = 'status-badge active'; badge.textContent = `Last pull ${when(new Date().toISOString())}`;
         showToast(`Tally (${esc(host)}): ${total} TAFE invoices read`, 'success');
+        balAfterTally();
     } catch (e) {
         log(`Stopped: ${e.message.replace(/<[^>]+>/g, '')}`);
         badge.className = 'status-badge inactive'; badge.textContent = 'Last pull stopped';
@@ -210,6 +211,14 @@ async function tallyPull() {
     btn.disabled = false;
     loadSources(true);
     loadStatus(0);
+}
+
+// After a good Tally pull, read TAFE outstanding again so the Status page cards match the new invoices
+function balAfterTally() {
+    if (typeof balFetch !== 'function') return;
+    const b = document.getElementById('btn-bal');
+    if (b && b.disabled) return;                       // a fetch is already running
+    balFetch();
 }
 
 async function tallyPullServer() {
@@ -231,7 +240,7 @@ function pollTally() {
             if (!st.running) {
                 clearInterval(_tallyTimer);
                 if (st.error) showToast(esc(st.error), 'danger', 9000);
-                else showToast(`Tally: ${st.result ? st.result.invoices : 0} TAFE invoices read`, 'success');
+                else { showToast(`Tally: ${st.result ? st.result.invoices : 0} TAFE invoices read`, 'success'); balAfterTally(); }
                 loadSources();
                 loadStatus(0);
             }
