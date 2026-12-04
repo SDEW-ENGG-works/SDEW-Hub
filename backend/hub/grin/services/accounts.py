@@ -146,7 +146,9 @@ def workbook(as_of=None, sheets=None):
                 c.border = box
         last = ws.max_row
         ws.append([])
-        ws.append([None, "NET AMOUNT", f"=SUM(C2:C{last})"])
+        # the total itself, not =SUM(): a downloaded file opens in Protected View, where Excel does not
+        # calculate formulas and the cell looked empty
+        ws.append([None, "NET AMOUNT", round(sum(x["amount"] or 0 for x in L), 2)])
         t = ws.max_row
         ws.cell(t, 2).font = Font(bold=True)
         ws.cell(t, 3).font = Font(bold=True)
