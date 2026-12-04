@@ -10,6 +10,7 @@ const ageCls = a => a == null ? '' : a <= 7 ? 'a-0' : a <= 15 ? 'a-1' : a <= 30 
 async function load(auto = true) {
     try { DR.data = await api('/api/drs/summary'); } catch (e) { return showToast(e.message, 'danger'); }
     render();
+    if (document.getElementById('daily-view').classList.contains('active')) renderDaily();
     if (auto && DR.data.stale && !DR.busy) fetchNow(true);
 }
 
@@ -154,6 +155,78 @@ function switchView(name) {
     document.getElementById(`${name}-view`).classList.add('active');
     document.getElementById(`nav-${name}-btn`).classList.add('active');
     if (name === 'history') loadHistory();
+    if (name === 'daily') renderDaily();
+}
+
+// ---------- DRs per day: DR lines issued each day (bars), the part still pending on top
+const DD = { plant: '', measure: 'drs', range: 90 };
+function renderDaily() {
+    const d = DR.data;
+    if (!d) return;
+    const keys = [...new Set((d.daily || []).map(x => x.plant))].sort((a, b) => (d.order || []).indexOf(a) - (d.order || []).indexOf(b));
+    const chips = (id, list, cur, set) => {
+        document.getElementById(id).innerHTML = list.map(([k, l]) =>
+            `<button class="dr-chip ${String(cur) === String(k) ? 'on' : ''}" onclick="${set}=${typeof k === 'number' ? k : `'${k}'`};renderDaily()">${esc(l)}</button>`).join('');
+    };
+    chips('dd-plant', [['', 'All plants'], ...keys.map(k => [k, k])], DD.plant, 'DD.plant');
+    chips('dd-measure', [['drs', 'DR lines'], ['qty', 'Quantity (nos)']], DD.measure, 'DD.measure');
+    chips('dd-range', [[30, 'Last 30 days'], [60, '60 days'], [90, '90 days']], DD.range, 'DD.range');
+    // one entry per calendar day, days with no DR included
+    const end = new Date((d.today || todayIsoDr()) + 'T00:00:00');
+    const days = [];
+    for (let i = DD.range - 1; i >= 0; i--) {
+        const t = new Date(end); t.setDate(end.getDate() - i);
+        const iso = new Date(t - t.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        days.push({ date: iso, drs: 0, qty: 0, pending: 0, pending_qty: 0 });
+    }
+    const by = Object.fromEntries(days.map(x => [x.date, x]));
+    (d.daily || []).forEach(x => {
+        const t = by[x.date];
+        if (!t || (DD.plant && x.plant !== DD.plant)) return;
+        t.drs += x.drs; t.qty += x.qty; t.pending += x.pending; t.pending_qty += x.pending_qty;
+    });
+    const tot = k => days.reduce((a, x) => a + x[k], 0);
+    const m = DD.measure, pm = m === 'drs' ? 'pending' : 'pending_qty', unit = m === 'drs' ? 'DR lines' : 'nos';
+    const work = days.filter(x => x.drs);
+    const top = days.reduce((a, x) => (x[m] > a[m] ? x : a), days[0]);
+    document.getElementById('dd-stats').innerHTML = `
+        <span><b>${q0(tot(m))}</b>${unit} issued in ${DD.range} days</span>
+        <span><b>${q0(work.length ? tot(m) / work.length : 0)}</b>a day on average (${work.length} days with DRs)</span>
+        <span><b>${q0(top[m])}</b>most in a day · ${dmy(top.date)} ${dayName(top.date)}</span>
+        <span><b>${q0(tot(pm))}</b>still pending</span>`;
+    // the chart: plain SVG, a bar per day, pending part stacked on top
+    const W = Math.max(640, days.length * 14), H = 230, L = 36, B = 30, T = 10, pw = W - L - 8, ph = H - B - T;
+    const max = Math.max(1, ...days.map(x => x[m]));
+    const raw = max / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));        // round grid steps: 1, 2, 5 x 10^n
+    const tick = [1, 2, 5, 10].map(k => k * mag).find(k => k >= raw), nice = Math.ceil(max / tick) * tick;
+    const y = v => T + ph - (v / nice) * ph, bw = pw / days.length;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="DRs per day">`;
+    for (let v = 0; v <= nice + 1e-9; v += tick) {
+        svg += `<line class="grid" x1="${L}" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${q0(v)}</text>`;
+    }
+    days.forEach((x, i) => {
+        const x0 = L + i * bw, w = Math.max(2, bw - 2);
+        const dt = new Date(x.date + 'T00:00:00');
+        if (dt.getDay() === 0) svg += `<rect class="sun" x="${x0}" y="${T}" width="${bw}" height="${ph}"/>`;
+        const done = x[m] - x[pm];
+        const tip = `${dmy(x.date)} ${dayName(x.date)}: ${q0(x.drs)} DR lines (${q0(x.qty)} nos), ${q0(x.pending)} still pending (${q0(x.pending_qty)} nos)`;
+        svg += `<g><title>${esc(tip)}</title>`;
+        if (done > 0) svg += `<rect class="bar done" x="${x0 + 1}" y="${y(x[m])}" width="${w}" height="${y(x[pm]) - y(x[m])}"/>`;
+        if (x[pm] > 0) svg += `<rect class="bar pend" x="${x0 + 1}" y="${y(x[pm])}" width="${w}" height="${T + ph - y(x[pm])}"/>`;
+        if (!x[m]) svg += `<rect x="${x0}" y="${T}" width="${bw}" height="${ph}" fill="transparent"/>`;
+        svg += '</g>';
+        const every = days.length > 45 ? 7 : days.length > 20 ? 3 : 1;
+        if ((days.length - 1 - i) % every === 0)
+            svg += `<text x="${x0 + bw / 2}" y="${H - B + 14}" text-anchor="middle">${x.date.slice(8, 10)}/${x.date.slice(5, 7)}</text>`;
+    });
+    svg += `<line x1="${L}" x2="${W - 8}" y1="${T + ph}" y2="${T + ph}" stroke="#cbd5e1"/></svg>`;
+    document.getElementById('dd-chart').innerHTML = svg;
+    // day by day table, newest first, days with DRs only
+    document.getElementById('dd-table').innerHTML = `<thead><tr><th>Issue date</th><th>Day</th><th class="num">DR lines</th><th class="num">Quantity</th>
+        <th class="num">Still pending</th><th class="num">Pending qty</th></tr></thead><tbody>` +
+        work.slice().reverse().map(x => `<tr><td><b>${dmy(x.date)}</b></td><td>${dayName(x.date)}</td><td class="num"><b>${q0(x.drs)}</b></td>
+            <td class="num">${q0(x.qty)}</td><td class="num">${x.pending ? `<b style="color:#b45309">${q0(x.pending)}</b>` : '0'}</td>
+            <td class="num">${q0(x.pending_qty)}</td></tr>`).join('') + '</tbody>';
 }
 
 // History: every PEN sheet Excel downloaded, with its time, stored by the server

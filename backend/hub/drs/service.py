@@ -156,7 +156,7 @@ def _age(iso, today):
 def summary():
     """Per plant: pending DR count, quantity, by status, by age, by part; and the pending lines."""
     from ..services.cache import cached
-    return cached("drs.summary", ("tafe_drs",), _summary, extra=date.today().isoformat() + "|v4")
+    return cached("drs.summary", ("tafe_drs",), _summary, extra=date.today().isoformat() + "|v5")
 
 
 def _summary():
@@ -164,7 +164,16 @@ def _summary():
     all_rows = rows("SELECT * FROM tafe_drs ORDER BY issue_date DESC, dr_no DESC")
     plants = {}
     pending = []
+    daily = {}                     # (issue date, plant) -> DR lines issued that day, and how many are still pending
     for r in all_rows:
+        if r["issue_date"]:
+            x = daily.setdefault((r["issue_date"], r["plant"] or "?"), dict(date=r["issue_date"], plant=r["plant"] or "?",
+                                                                            drs=0, qty=0.0, pending=0, pending_qty=0.0))
+            x["drs"] += 1
+            x["qty"] += r["qty"] or 0
+            if (r["status"] or "") in PENDING:
+                x["pending"] += 1
+                x["pending_qty"] += r["qty"] or 0
         p = plants.setdefault(r["plant"] or "?", dict(plant=r["plant"], drs=0, qty=0.0, pending=0, pending_qty=0.0,
                                                        status={}, age={"0-7": 0, "8-15": 0, "16-30": 0, "31+": 0},
                                                        oldest=None, parts={}))
@@ -202,7 +211,7 @@ def _summary():
     tot = dict(pending=sum(p["pending"] for p in out), pending_qty=sum(p["pending_qty"] for p in out),
                drs=sum(p["drs"] for p in out))
     return dict(plants=out, total=tot, pending=pending, statuses=list(PENDING), days=DAYS, labels=LABELS,
-                order=list(PLANTS),
+                order=list(PLANTS), daily=sorted(daily.values(), key=lambda x: (x["date"], x["plant"])),
                 fetched=get_setting("drs.fetched"), stale_hours=STALE_HOURS,
                 since=(today - timedelta(days=DAYS - 1)).isoformat(), today=today.isoformat())
 

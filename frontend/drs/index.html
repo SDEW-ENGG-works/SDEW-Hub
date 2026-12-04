@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
     <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
     <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
-    <link rel="stylesheet" href="css/40-drs.css?v=5f0df1f573">
+    <link rel="stylesheet" href="css/40-drs.css?v=0e12b416ea">
     <link rel="stylesheet" href="/css/hub.css?v=37c6e7d030">
     <script src="/js/hubbar.js?v=e33d32273b"></script>
 </head>
@@ -30,6 +30,10 @@
                 <button class="nav-btn active" id="nav-drs-btn" onclick="switchView('drs')">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="9" y1="13" x2="15" y2="13"></line><line x1="9" y1="17" x2="15" y2="17"></line></svg>
                     Pending DRs
+                </button>
+                <button class="nav-btn" id="nav-daily-btn" onclick="switchView('daily')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="6" y1="20" x2="6" y2="12"></line><line x1="12" y1="20" x2="12" y2="6"></line><line x1="18" y1="20" x2="18" y2="14"></line><line x1="3" y1="20" x2="21" y2="20"></line></svg>
+                    DRs per day
                 </button>
                 <button class="nav-btn" id="nav-history-btn" onclick="switchView('history')">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
@@ -70,6 +74,29 @@
             </div>
         </section>
 
+        <section class="view-section" id="daily-view">
+            <div class="section-header">
+                <div>
+                    <h2>DRs per day</h2>
+                    <p class="section-desc">How many DR lines TAFE issued each day in the last 90 days (by issue date), and how many of
+                        each day's DRs are still pending now (Open or Pending for invoice updation). Point at a bar for the numbers.</p>
+                </div>
+            </div>
+            <div class="card">
+                <div class="dr-tools">
+                    <div class="dr-chips" id="dd-plant"></div>
+                    <div class="dr-chips" id="dd-measure"></div>
+                    <div class="dr-chips" id="dd-range"></div>
+                </div>
+                <div class="dd-stats" id="dd-stats"></div>
+                <div class="dd-legend"><span><i class="done"></i>Invoiced / closed</span><span><i class="pend"></i>Still pending</span></div>
+                <div class="dd-chart" id="dd-chart"></div>
+            </div>
+            <div class="card">
+                <div class="table-wrapper"><table class="data-table compact" id="dd-table"></table></div>
+            </div>
+        </section>
+
         <section class="view-section" id="history-view">
                 <div class="section-header">
                     <div>
@@ -87,7 +114,7 @@
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
-    <script src="js/main.js?v=fb0f0860c1"></script>
+    <script src="js/main.js?v=e220793edf"></script>
 </body>
 
 </html>
