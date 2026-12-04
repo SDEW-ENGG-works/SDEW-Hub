@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
     <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
     <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
-    <link rel="stylesheet" href="css/40-dc.css?v=c12c270051">
+    <link rel="stylesheet" href="css/40-dc.css?v=b9d8bb50e1">
     <link rel="stylesheet" href="/css/hub.css?v=70974218c3">
     <script src="/js/hubbar.js?v=f0d5405a43"></script>
 </head>
@@ -69,7 +69,9 @@
                 </div>
                 <div class="header-actions">
                     <button class="btn btn-outline" onclick="switchView('list')">Back to list</button>
+                    <button class="btn btn-danger-text" id="btn-delete-dc" style="display:none" onclick="deleteDc()">Delete</button>
                     <button class="btn btn-danger-text" id="btn-cancel-dc" style="display:none" onclick="cancelDc()">Cancel DC</button>
+                    <button class="btn btn-secondary" id="btn-preview" onclick="previewDc()">Preview</button>
                     <button class="btn btn-secondary" id="btn-print" style="display:none" onclick="printDc()">Print</button>
                     <button class="btn btn-primary" id="btn-save" onclick="saveDc()">Save DC</button>
                 </div>
@@ -98,8 +100,7 @@
                     <div class="form-grid-4">
                         <div class="form-group"><label>Buyer's Order No.</label><input id="f-buyer_order_no"></div>
                         <div class="form-group"><label>Order dated</label><input id="f-buyer_order_date" type="date"></div>
-                        <div class="form-group"><label>Motor Vehicle No.</label><input id="f-vehicle_no" placeholder="TN03K0835" oninput="this.value=this.value.toUpperCase()"></div>
-                        <div class="form-group"><label>E-Way Bill No.</label><input id="f-eway_no" placeholder="Needed over ₹50,000"></div>
+                        <div class="form-group" style="grid-column: span 2"><label>Motor Vehicle No.</label><input id="f-vehicle_no" placeholder="TN03K0835" oninput="this.value=this.value.toUpperCase()"></div>
                     </div>
                     <div class="form-grid-2">
                         <div class="form-group"><label>Terms of Delivery (raw material supplier / their invoice no / date)</label>
@@ -121,16 +122,10 @@
 
                 <div class="card">
                     <div class="card-header-flex"><h3 class="card-title">Items</h3>
-                        <span class="hint">Pick an item last sent to this party and its unit and rate come in. Amount = quantity × rate.</span></div>
+                        <span class="hint">Type any words of the item (40 bar, breather rh): matching items come up, this party's first, with their unit and rate. Amount = quantity × rate.</span></div>
                     <div class="table-wrapper"><table class="data-table compact dc-lines" id="lines-table"></table></div>
-                    <datalist id="item-list"></datalist>
+                    <div class="item-sug" id="item-sug"></div>
                     <button class="btn btn-outline btn-sm" onclick="addLine()">+ Add item</button>
-                    <div class="form-grid-4" style="margin-top:1rem">
-                        <div class="form-group"><label>No of Pieces</label><input id="f-pieces"></div>
-                        <div class="form-group"><label>No of Packeges</label><input id="f-packages"></div>
-                        <div class="form-group"><label>Total Nos</label><input id="f-total_nos"></div>
-                        <div class="form-group"><label>Total Kgs</label><input id="f-total_kgs"></div>
-                    </div>
                     <div class="dc-total" id="dc-total"></div>
                     <div class="dc-warn" id="dc-warn"></div>
                 </div>
@@ -146,14 +141,14 @@
             <input id="confirm-reason" placeholder="Reason (optional)" style="width:100%;margin:.4rem 0 .8rem">
             <div class="confirm-modal-actions">
                 <button class="btn btn-outline" onclick="closeConfirm(false)">No</button>
-                <button class="btn btn-danger" onclick="closeConfirm(true)">Yes, cancel it</button>
+                <button class="btn btn-danger" id="confirm-yes" onclick="closeConfirm(true)">Yes</button>
             </div>
         </div>
     </div>
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
-    <script src="js/main.js?v=090e6a98ca"></script>
+    <script src="js/main.js?v=0905fa2c51"></script>
 </body>
 
 </html>

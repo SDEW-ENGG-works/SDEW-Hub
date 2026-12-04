@@ -95,11 +95,37 @@ def party(name):
                 last=dict(vehicle_no=last.get("vehicle_no") or "", job_label=last.get("job_label") or ""))
 
 
-def items(q="", limit=40):
-    """Item names used on any DC (Tally or hub), for the item box."""
-    like = f"%{(q or '').strip()}%"
-    return [r["item"] for r in rows("SELECT item, COUNT(*) n FROM tally_dc_lines WHERE item LIKE ? GROUP BY item "
-                                    "ORDER BY n DESC LIMIT ?", (like, limit))]
+def items(q="", party_name="", limit=30):
+    """Items used on any DC (Tally or hub) whose name has every word typed, in any order
+    ("40 bar" finds "EN3B 40 MM BLACK BAR"). This party's items first, each with its last unit and rate."""
+    words = [w for w in re.split(r"\s+", (q or "").strip().upper()) if w][:6]
+    if not words:
+        return []
+    cond = " AND ".join(["UPPER(item) LIKE ?"] * len(words))
+    args = tuple(f"%{w}%" for w in words)
+    found = {}
+    for r in rows(f"SELECT l.item, l.unit, l.rate, d.vdate, d.party FROM tally_dc_lines l JOIN tally_dc d ON d.vkey=l.vkey "
+                  f"WHERE {cond.replace('item', 'l.item')} ORDER BY d.vdate", args):
+        _seen(found, r["item"], r["unit"], r["rate"], r["vdate"], r["party"], "", party_name)
+    for d in rows(f"SELECT dc_date, party, lines FROM dc_notes WHERE status<>'cancelled' AND "
+                  f"{cond.replace('item', 'lines')} ORDER BY dc_date", args):
+        for ln in json.loads(d["lines"] or "[]"):
+            it = ln.get("item") or ""
+            if it and all(w in it.upper() for w in words):
+                _seen(found, it, ln.get("unit"), ln.get("rate"), d["dc_date"], d["party"], ln.get("descr") or "", party_name)
+    out = sorted(found.values(), key=lambda x: (not x["mine"], -x["n"], x["item"]))
+    return out[:limit]
+
+
+def _seen(found, item, unit, rate, when, party_, descr, party_name):
+    x = found.setdefault(item, dict(item=item, unit="", rate=None, descr="", n=0, mine=False, last=""))
+    x["n"] += 1
+    mine = bool(party_name) and party_ == party_name
+    # the rate shown is this party's last rate if it ever had the item, else the last rate to anyone
+    if mine or not x["mine"]:
+        if (when or "") >= x["last"] or (mine and not x["mine"]):
+            x.update(unit=unit or x["unit"], rate=rate, last=when or "", descr=descr or x["descr"])
+    x["mine"] = x["mine"] or mine
 
 
 # ------------------------------------------------------------------ DCs
@@ -138,8 +164,6 @@ def check(d):
 
 def warnings(d):
     w = []
-    if (d.get("amount") or 0) > EWAY_LIMIT and not (d.get("eway_no") or "").strip():
-        w.append(f"Value Rs {d['amount']:,.2f} is above Rs 50,000: an e-way bill is needed for the vehicle")
     if not (d.get("vehicle_no") or "").strip():
         w.append("No vehicle number")
     return w
@@ -197,6 +221,27 @@ def save(b, dc_id=None):
     con.commit()
     log("dc", f"DC {what}", f"DC {no} to {d['party']}, Rs {d['amount']:,.2f}")
     return get(dc_id)
+
+
+def delete(dc_id):
+    """Remove a DC for good (made by mistake). Its number is given again only if it was the last one."""
+    d = one("SELECT * FROM dc_notes WHERE id=?", (dc_id,))
+    if not d:
+        raise LookupError("DC not found")
+    get_db().execute("DELETE FROM dc_notes WHERE id=?", (dc_id,))
+    get_db().commit()
+    log("dc", "DC deleted", f"DC {d['dc_no']} to {d['party']}, Rs {d['amount'] or 0:,.2f}")
+    return dict(deleted=d["dc_no"])
+
+
+def preview(b, dc_id=None):
+    """The printed DC from the form as it is now, before (or without) saving."""
+    d = _prepare(b)
+    if not d["lines"]:
+        raise ValueError("Add at least one item to preview")
+    old = one("SELECT dc_no, status FROM dc_notes WHERE id=?", (dc_id,)) if dc_id else None
+    d.update(dc_no=old["dc_no"] if old else next_no(), status=(old or {}).get("status") or "saved")
+    return print_html(d, preview=True)
 
 
 def cancel(dc_id, reason=""):
@@ -320,7 +365,7 @@ def _qty(v, unit):
     return f"{_money(v) if dec == 2 else f'{v:,.4f}'} {unit}".strip()
 
 
-def print_html(d):
+def print_html(d, preview=False):
     """The Delivery Note as Tally prints it (DC 1717): one A4 page, ready for the browser's Print / Save as PDF."""
     e = lambda s: html.escape(str(s or ""))  # noqa: E731
     br = lambda s: "<br>".join(e(x) for x in str(s or "").split("\n"))  # noqa: E731
@@ -344,6 +389,12 @@ def print_html(d):
     tod = br(d.get("terms_delivery"))
     cancelled = d.get("status") == "cancelled"
     label = e(d.get("job_label") or JOB_LABEL)
+    cnt = [(k, d.get(f)) for k, f in (("No of Pieces", "pieces"), ("No of Packeges", "packages"), ("Total Nos", "total_nos"),
+                                      ("Total Kgs", "total_kgs")) if str(d.get(f) or "").strip()]
+    counts = (f'<tr><td></td><td class="small" style="padding-top:18px">'
+              f'{"<br>".join(f"{k} : {e(v)}" for k, v in cnt)}</td><td></td><td></td><td></td><td></td><td></td></tr>') if cnt else ""
+    bar = ('<div class="bar pv">PREVIEW - not saved yet. Close this tab and press Save DC to keep it.</div>' if preview else
+           '<div class="bar"><button onclick="window.print()">Print / Save as PDF</button></div>')
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>DC {d['dc_no']} - {e(d['party'])}</title>
 <style>
 @page {{ size: A4; margin: 10mm; }}
@@ -378,10 +429,11 @@ table {{ border-collapse: collapse; width: 100%; }}
 .cancel {{ position: absolute; top: 45%; left: 0; right: 0; text-align: center; font-size: 64px; color: rgba(220,38,38,.35);
           transform: rotate(-24deg); font-weight: bold; pointer-events: none; }}
 .bar {{ text-align: center; margin: 10px; font-family: Arial; }}
+.bar.pv {{ background: #fef3c7; color: #92400e; padding: 8px; border-radius: 6px; max-width: 190mm; margin: 10px auto; font-weight: bold; }}
 .bar button {{ font-size: 14px; padding: 8px 18px; border-radius: 6px; border: 1px solid #1e3a5f; background: #1e3a5f; color: #fff; cursor: pointer; }}
 @media print {{ body {{ background: #fff; }} .page {{ margin: 0; padding: 0; width: auto; min-height: 0; }} .bar {{ display: none; }} }}
 </style></head><body>
-<div class="bar"><button onclick="window.print()">Print / Save as PDF</button></div>
+{bar}
 <div class="page">
 {'<div class="cancel">CANCELLED</div>' if cancelled else ''}
 <h1>DELIVERY NOTE</h1>
@@ -412,8 +464,7 @@ table {{ border-collapse: collapse; width: 100%; }}
 <th style="width:13%">Quantity</th><th style="width:9%">Rate</th><th style="width:6%">per</th><th style="width:14%">Amount</th></tr></thead>
 <tbody>{''.join(item_rows)}
 <tr class="job"><td></td><td class="r"><i>{label}</i></td><td>{e(HSN)}</td><td></td><td></td><td></td><td></td></tr>
-<tr><td></td><td class="small" style="padding-top:18px">No of Pieces : {e(d.get('pieces'))}<br>No of Packeges : {e(d.get('packages'))}<br>
-Total Nos : {e(d.get('total_nos'))}<br>Total Kgs : {e(d.get('total_kgs'))}</td><td></td><td></td><td></td><td></td><td></td></tr>
+{counts}
 <tr class="fill"><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
 <tr class="tot"><td></td><td class="r" style="font-weight:normal">Total</td><td></td><td class="r">{_qty(d['qty'], unit) if unit else ''}</td>
 <td></td><td></td><td class="r" style="font-size:13px">{_money(d['amount'])} &#8377;</td></tr></tbody></table>

@@ -3,7 +3,9 @@
   GET  /api/dc/meta             next DC number, parties, units
   GET  /api/dc/list?q=          the hub's DCs and the DCs pulled from Tally
   GET  /api/dc/party?name=      a party's address / GSTIN and the items last sent to it
-  GET  /api/dc/items?q=         item names used on DCs
+  GET  /api/dc/items?q=&party=  items used on DCs with every word typed (this party's first, with unit / rate)
+  POST /api/dc/preview?id=      the printed DC from the form, before saving
+  DELETE /api/dc/notes/<id>     remove a DC made by mistake
   POST /api/dc/notes            new DC (next number)
   GET  /api/dc/notes/<id>       one DC
   PUT  /api/dc/notes/<id>       change a DC
@@ -40,7 +42,7 @@ def party(req):
 
 @route("GET", r"/api/items")
 def items(req):
-    return dict(items=service.items(req.arg("q")))
+    return dict(items=service.items(req.arg("q"), req.arg("party")))
 
 
 @route("POST", r"/api/notes")
@@ -67,3 +69,14 @@ def cancel(req):
 def print_page(req):
     d = _err(service.get, int(req.params["id"]))
     return Response(service.print_html(d).encode("utf-8"), content_type="text/html; charset=utf-8")
+
+
+@route("POST", r"/api/preview")
+def preview(req):
+    html = _err(service.preview, req.json or {}, int(req.arg("id") or 0) or None)
+    return Response(html.encode("utf-8"), content_type="text/html; charset=utf-8")
+
+
+@route("DELETE", r"/api/notes/(?P<id>\d+)")
+def delete(req):
+    return _err(service.delete, int(req.params["id"]))

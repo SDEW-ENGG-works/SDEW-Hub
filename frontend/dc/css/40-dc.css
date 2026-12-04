@@ -37,3 +37,12 @@ tr.cx td { color: #94a3b8; text-decoration: line-through; }
 .dc-form input:focus, .dc-form textarea:focus, .search-box:focus { border-color: #7c3aed; box-shadow: 0 0 0 3px rgba(124, 58, 237, .12); }
 .dc-form input[readonly] { background: #f1f5f9; }
 .dc-lines input { padding: .38rem .5rem; font-size: .84rem; }
+.card { position: relative; }
+.item-sug { display: none; position: absolute; z-index: 50; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, .15); max-height: 320px; overflow-y: auto; }
+.item-sug .sg { display: flex; justify-content: space-between; gap: 1rem; padding: .45rem .7rem; cursor: pointer; font-size: .84rem; }
+.item-sug .sg small { color: #64748b; white-space: nowrap; }
+.item-sug .sg em { color: #7c3aed; font-style: normal; font-weight: 600; }
+.item-sug .sg.on, .item-sug .sg:hover { background: #f5f3ff; }
+.item-sug .sg b { color: #6d28d9; }
+.item-sug .none { color: #64748b; cursor: default; }

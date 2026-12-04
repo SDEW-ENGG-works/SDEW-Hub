@@ -2,7 +2,9 @@
 const DC = { meta: null, list: null, cur: null, party: null, lines: [] };
 const FIELDS = ['dc_date', 'party', 'address', 'gstin', 'state', 'buyer_order_no', 'buyer_order_date', 'vehicle_no',
     'terms_delivery', 'mode_payment', 'reference', 'other_ref', 'dispatch_doc', 'dispatched_through', 'destination',
-    'lr_no', 'pieces', 'packages', 'total_nos', 'total_kgs', 'job_label', 'eway_no', 'note'];
+    'lr_no', 'job_label', 'note'];
+// kept as they were on a DC being changed (no longer on the form)
+const KEEP = ['pieces', 'packages', 'total_nos', 'total_kgs', 'eway_no'];
 const $ = id => document.getElementById(id);
 const num = v => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return isNaN(n) ? null : n; };
 
@@ -42,6 +44,7 @@ async function loadList() {
         <td class="dc-items">${items(d.lines)}</td><td class="r">${oneUnit(d.lines)}</td><td class="r">${rupees(d.amount)}</td>
         <td><span class="dc-b ${d.status}">${d.status === 'cancelled' ? 'Cancelled' : 'Saved'}</span>
             ${d.status !== 'cancelled' ? `<button class="btn btn-sm btn-outline" onclick="event.stopPropagation();printDc(${d.id})">Print</button>` : ''}
+            <button class="btn btn-sm btn-outline" onclick="event.stopPropagation();openDc(${d.id}).then(deleteDc)">Delete</button>
             ${d.warnings.length ? `<div class="hint" style="color:#b45309">${esc(d.warnings[0])}</div>` : ''}</td></tr>`).join('')
         || '<tr><td colspan="7" class="muted-cell">No DC made in the hub yet - press + New DC.</td></tr>') + '</tbody>';
     $('tally-table').innerHTML = head + '<tbody>' + (DC.list.tally.map(d => `<tr class="${d.cancelled ? 'cx' : ''}">
@@ -66,10 +69,9 @@ async function newDc(prefill) {
     DC.cur = null; DC.party = null;
     $('form-title').textContent = 'New DC';
     $('f-no').value = DC.meta.next_no + ' (given when saved)';
-    ['btn-print', 'btn-cancel-dc'].forEach(b => $(b).style.display = 'none');
-    $('btn-save').style.display = ''; $('btn-save').textContent = 'Save DC';
+    ['btn-print', 'btn-cancel-dc', 'btn-delete-dc'].forEach(b => $(b).style.display = 'none');
+    $('btn-save').style.display = ''; $('btn-save').textContent = 'Save DC'; $('btn-preview').style.display = '';
     fill(Object.assign({ dc_date: DC.meta.today, state: 'Tamil Nadu', job_label: DC.meta.job_label }, prefill || {}));
-    $('item-list').innerHTML = '';
     if (prefill && prefill.party) await partyPicked(true);
     switchView('form');
     history.replaceState(null, '', '#new');
@@ -88,6 +90,8 @@ async function openDc(id) {
     const live = d.status !== 'cancelled';
     $('btn-print').style.display = live ? '' : 'none';
     $('btn-cancel-dc').style.display = live ? '' : 'none';
+    $('btn-delete-dc').style.display = '';
+    $('btn-preview').style.display = live ? '' : 'none';
     $('btn-save').style.display = live ? '' : 'none';
     $('btn-save').textContent = 'Save changes';
     await partyPicked(true);
@@ -104,7 +108,6 @@ async function partyPicked(keep) {
     if (keep !== true || !$('f-gstin').value) $('f-gstin').value = p.gstin || $('f-gstin').value;
     if (keep !== true) $('f-state').value = p.state || 'Tamil Nadu';
     if (keep !== true && !$('f-vehicle_no').value && p.last.vehicle_no) $('f-vehicle_no').value = p.last.vehicle_no;
-    $('item-list').innerHTML = p.items.map(i => `<option value="${esc(i.item)}">${esc(i.unit)} @ ${i.rate ?? ''}</option>`).join('');
     if (keep !== true && !p.address && !$('f-address').value && DC.toasted !== name) (DC.toasted = name, showToast('New address for this party: type it once, it is kept for the next DC.', 'info'));
 }
 
@@ -114,7 +117,7 @@ function renderLines() {
         <th style="width:11%">Quantity</th><th style="width:8%">Unit</th><th style="width:10%">Rate</th><th style="width:12%" class="r">Amount</th><th style="width:3%"></th></tr></thead>
         <tbody>${DC.lines.map((l, i) => `<tr>
         <td>${i + 1}</td>
-        <td><input value="${esc(l.item)}" list="item-list" placeholder="EN3B 40 MM BLACK BAR" onchange="setLine(${i},'item',this.value,true)">
+        <td><input value="${esc(l.item)}" autocomplete="off" placeholder="Type words: 40 bar, breather rh ..." oninput="DC.lines[${i}].item=this.value;itemSearch(${i},this)" onfocus="itemSearch(${i},this)" onkeydown="sugKey(event,${i})" onblur="setTimeout(hideSug,200)">
             <input class="descr" value="${esc(l.descr || '')}" placeholder="Second line (optional): Each Bar 3 Mtrs" onchange="setLine(${i},'descr',this.value)"></td>
         <td><input value="${esc(l.hsn || '')}" onchange="setLine(${i},'hsn',this.value)"></td>
         <td><input class="num" value="${l.qty ?? ''}" inputmode="decimal" oninput="setLine(${i},'qty',this.value)"></td>
@@ -126,17 +129,57 @@ function renderLines() {
     totals();
 }
 
-function setLine(i, k, v, fromItem) {
+function setLine(i, k, v) {
     const l = DC.lines[i];
     l[k] = v;
-    if (fromItem && DC.party) {
-        const it = DC.party.items.find(x => x.item === v);
-        if (it) { if (!l.unit) l.unit = it.unit; if (l.rate === '' || l.rate == null) l.rate = it.rate; if (!l.descr && it.descr) l.descr = it.descr; return renderLines(); }
-    }
     const q = num(l.qty), r = num(l.rate);
     l.amount = q != null && r != null ? Math.round(q * r * 100) / 100 : null;
     const td = $('amt-' + i); if (td) td.textContent = l.amount != null ? inr(l.amount) : '';
     totals();
+}
+
+// ---------------------------------------------------------------- item search: every word typed, any order
+const SUG = { i: -1, list: [], at: 0, seq: 0 };
+async function itemSearch(i, el) {
+    const q = el.value.trim(), seq = ++SUG.seq;
+    if (q.length < 2) return hideSug();
+    let r;
+    try { r = await api(`/api/dc/items?q=${encodeURIComponent(q)}&party=${encodeURIComponent($('f-party').value.trim())}`); } catch (e) { return; }
+    if (seq !== SUG.seq) return;
+    SUG.i = i; SUG.list = r.items; SUG.at = 0;
+    const box = $('item-sug'), rc = el.getBoundingClientRect(), card = box.parentElement.getBoundingClientRect();
+    box.style.left = (rc.left - card.left) + 'px'; box.style.top = (rc.bottom - card.top + 2) + 'px'; box.style.width = Math.max(rc.width, 420) + 'px';
+    const words = q.toUpperCase().split(/\s+/).filter(Boolean);
+    const mark = t => esc(t).replace(new RegExp('(' + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi'), '<b>$1</b>');
+    box.innerHTML = SUG.list.length ? SUG.list.map((x, k) => `<div class="sg ${k === 0 ? 'on' : ''}" onmousedown="pickItem(${k})">
+        <span>${mark(x.item)}</span><small>${x.mine ? '<em>this party</em> · ' : ''}${esc(x.unit || '')}${x.rate != null ? ' @ ' + x.rate : ''}</small></div>`).join('')
+        : '<div class="sg none">No item with these words on any DC - it is kept as typed.</div>';
+    box.style.display = 'block';
+}
+function hideSug() { $('item-sug').style.display = 'none'; SUG.i = -1; }
+function pickItem(k) {
+    const x = SUG.list[k], l = DC.lines[SUG.i];
+    if (!x || !l) return;
+    l.item = x.item;
+    if (x.unit) l.unit = x.unit;
+    if (x.rate != null) l.rate = x.rate;
+    if (!l.descr && x.descr) l.descr = x.descr;
+    const q = num(l.qty), r = num(l.rate);
+    l.amount = q != null && r != null ? Math.round(q * r * 100) / 100 : null;
+    const i = SUG.i;
+    hideSug(); renderLines();
+    const row = $('lines-table').querySelectorAll('tbody tr')[i];
+    if (row) row.querySelectorAll('input.num')[0].focus();
+}
+function sugKey(e, i) {
+    if ($('item-sug').style.display !== 'block' || SUG.i !== i || !SUG.list.length) return;
+    const n = SUG.list.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        SUG.at = (SUG.at + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+        $('item-sug').querySelectorAll('.sg').forEach((d, k) => d.classList.toggle('on', k === SUG.at));
+    } else if (e.key === 'Enter') { e.preventDefault(); pickItem(SUG.at); }
+    else if (e.key === 'Escape') hideSug();
 }
 
 function totals() {
@@ -145,15 +188,13 @@ function totals() {
     const q = DC.lines.reduce((a, l) => a + (num(l.qty) || 0), 0);
     $('dc-total').innerHTML = `${us.length === 1 && us[0] ? `<span>Total quantity <b>${qty(q)} ${esc(us[0])}</b></span>` : ''}
         <span>Total <b>${rupees(amt)}</b></span>`;
-    const w = [];
-    if (amt > (DC.meta ? DC.meta.eway_limit : 50000) && !$('f-eway_no').value.trim())
-        w.push(`Value ${rupees(amt)} is above ₹50,000: an e-way bill is needed for the vehicle. Put its number in E-Way Bill No.`);
-    $('dc-warn').textContent = w.join(' ');
+    $('dc-warn').textContent = '';
 }
 
 function body() {
     const b = {};
     FIELDS.forEach(k => { const el = $('f-' + k); if (el) b[k] = el.value.trim(); });
+    if (DC.cur) KEEP.forEach(k => { b[k] = DC.cur[k] || ''; });
     b.lines = DC.lines.filter(l => String(l.item || '').trim());
     return b;
 }
@@ -176,8 +217,32 @@ function printDc(id) {
     if (id) window.open('/api/dc/notes/' + id + '/print', '_blank');
 }
 
+async function previewDc() {
+    const btn = $('btn-preview'), w = window.open('', '_blank');
+    setBusy(btn, true, 'Preview...');
+    try {
+        const res = await fetch('/api/dc/preview' + (DC.cur ? '?id=' + DC.cur.id : ''), {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body()) });
+        if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error) || 'Server error ' + res.status);
+        const html = await res.text();
+        if (w) { w.document.open(); w.document.write(html); w.document.close(); }
+    } catch (e) { if (w) w.close(); showToast(e.message, 'danger', 6000); }
+    setBusy(btn, false);
+}
+
+async function deleteDc() {
+    if (!DC.cur) return;
+    $('confirm-reason').style.display = 'none'; $('confirm-yes').textContent = 'Yes, delete it';
+    if (!await confirmBox(`Delete DC ${DC.cur.dc_no}?`, 'It is removed for good, not kept as cancelled. Use Cancel DC instead if it was already sent with the material.')) return;
+    try { await api('/api/dc/notes/' + DC.cur.id, { method: 'DELETE' }); } catch (e) { return showToast(e.message, 'danger'); }
+    showToast(`DC ${DC.cur.dc_no} deleted`, 'success');
+    DC.cur = null; DC.meta = null; await loadMeta();
+    switchView('list');
+}
+
 async function cancelDc() {
     if (!DC.cur) return;
+    $('confirm-reason').style.display = ''; $('confirm-yes').textContent = 'Yes, cancel it';
     $('confirm-reason').value = '';
     if (!await confirmBox(`Cancel DC ${DC.cur.dc_no}?`, 'It stays in the list marked cancelled, and its number is not given again.')) return;
     try { await apiJson(`/api/dc/notes/${DC.cur.id}/cancel`, 'POST', { reason: $('confirm-reason').value }); }
@@ -192,7 +257,6 @@ function copyTally(vkey) {
     newDc({ party: t.party, lines: t.lines.map(l => ({ item: l.item, descr: '', hsn: '998898', qty: l.qty, unit: l.unit, rate: l.rate, amount: l.amount })) });
 }
 
-document.addEventListener('input', e => { if (e.target.id === 'f-eway_no') totals(); });
 (async function init() {
     try { await loadMeta(); } catch (e) { showToast(e.message, 'danger'); }
     const h = location.hash;
