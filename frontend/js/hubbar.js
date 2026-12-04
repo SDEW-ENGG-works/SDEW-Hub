@@ -183,16 +183,42 @@
         }).catch(() => { });
     };
 
+    // eye button on the money line: hide / show the amounts, remembered in this browser
+    const EYE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const EYE_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+    function hubMoneyHidden(v) {
+        try {
+            if (v === undefined) return localStorage.getItem('hub.hideMoney') === '1';
+            localStorage.setItem('hub.hideMoney', v ? '1' : '0');
+        } catch (e) { /* private window: not remembered */ }
+        return !!v;
+    }
+    function paintBal(el) {
+        const hide = hubMoneyHidden();
+        el.classList.toggle('masked', hide);
+        el.querySelectorAll('b[data-amt]').forEach(b => { b.textContent = hide ? '₹ ••••' : b.dataset.amt; });
+        const btn = el.querySelector('.hub-eye');
+        btn.innerHTML = hide ? EYE_OFF : EYE;
+        btn.title = hide ? 'Show the amounts' : 'Hide the amounts';
+    }
+
     // home screen: one line of what TAFE owes (GRIN & Payments > TAFE outstanding, fetched daily from TAFE Channel)
     function hubHomeBal() {
         const L = n => { const v = Math.abs(parseFloat(n) || 0); return (n < 0 ? '− ' : '') + (v >= 1e7 ? `₹${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `₹${(v / 1e5).toFixed(2)} L` : `₹${Math.round(v).toLocaleString('en-IN')}`); };
         fetch('/api/grin/balance').then(r => r.ok ? r.json() : null).then(d => {
             const el = document.getElementById('hub-home-bal');
             if (!d || !el || !d.run) return;
-            el.innerHTML = `<span><small>TAFE owes you</small><b>${L(d.owed)}</b></span>
-                <span><small>Expected this week</small><b>${L(d.this_week.value)}</b></span>
-                <span><small>Total still to receive</small><b>${L(d.total_due)}</b></span>
+            el.innerHTML = `<span><small>TAFE owes you</small><b data-amt="${L(d.owed)}"></b></span>
+                <span><small>Expected this week</small><b data-amt="${L(d.this_week.value)}"></b></span>
+                <span><small>Total still to receive</small><b data-amt="${L(d.total_due)}"></b></span>
+                <button type="button" class="hub-eye" aria-label="Hide or show the amounts"></button>
                 <em>TAFE Channel ${esc(new Date(d.run.fetched_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))} ›</em>`;
+            el.querySelector('.hub-eye').addEventListener('click', ev => {   // the strip is a link: the eye only toggles
+                ev.preventDefault(); ev.stopPropagation();
+                hubMoneyHidden(!hubMoneyHidden());
+                paintBal(el);
+            });
+            paintBal(el);
             el.style.display = '';
         }).catch(() => { });
     }

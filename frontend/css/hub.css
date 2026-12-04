@@ -254,3 +254,10 @@ input[type="password"] {
 .btn-sm { padding: 0.3rem 0.7rem; font-size: 0.78rem; }
 @media (max-width: 1100px) { .hub-bal-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hub-bal-cards .main { grid-column: 1 / -1; } }
 @media (max-width: 600px) { .hub-bal-cards { grid-template-columns: 1fr; } }
+
+/* home money line: eye button to hide / show the amounts */
+.hub-home-bal .hub-eye { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%;
+    border: 1px solid var(--line, #e2e8f0); background: #fff; color: var(--muted, #64748b); cursor: pointer; padding: 0; }
+.hub-home-bal .hub-eye:hover { color: var(--accent, #1e3a5f); border-color: var(--accent, #1e3a5f); }
+.hub-home-bal.masked b { letter-spacing: 0.08em; }
+.hub-home-bal.masked span:first-child b { color: var(--ink, #0f172a); }
