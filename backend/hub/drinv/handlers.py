@@ -47,8 +47,10 @@ def upload(req):
     try:
         return service.add_pdf(name, data, req.arg("date") or None, req.arg("price_date") or None)
     except ValueError as e:
+        service.log_event("Upload failed", f"{name}: {e}", [name])
         raise ApiError(str(e))
     except Exception as e:  # noqa: BLE001
+        service.log_event("Upload failed", f"{name}: could not read it - {e}", [name])
         raise ApiError(f"Could not read {name}: {e}")
 
 

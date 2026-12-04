@@ -195,6 +195,8 @@ const HS_LOOK = {
     'Sent to Tally': ['#166534', '#dcfce7', g => `Sent ${g.count} invoice${g.count > 1 ? 's' : ''} to Tally`],
     'Tally refused': ['#991b1b', '#fee2e2', g => `Tally refused ${g.count} invoice${g.count > 1 ? 's' : ''}`],
     'Uploaded DR': ['#1e40af', '#dbeafe', g => `Uploaded ${g.events} DR file${g.events > 1 ? 's' : ''} → ${g.count} invoice draft${g.count > 1 ? 's' : ''}`],
+    'DR already uploaded': ['#9a3412', '#ffedd5', g => `${g.events} DR file${g.events > 1 ? 's' : ''} already uploaded (${g.count} line${g.count > 1 ? 's' : ''}) - not made again`],
+    'Upload failed': ['#991b1b', '#fee2e2', g => `${g.events} file${g.events > 1 ? 's' : ''} failed to upload`],
     'Verified': ['#3730a3', '#e0e7ff', g => `Verified ${g.count} invoice${g.count > 1 ? 's' : ''}`],
     'Numbered': ['#92400e', '#fef3c7', g => `Numbered ${g.count} invoice${g.count > 1 ? 's' : ''}`],
     'Numbered from Tally': ['#92400e', '#fef3c7', g => `Numbered ${g.count} invoice${g.count > 1 ? 's' : ''} from Tally's last number`],
@@ -260,7 +262,7 @@ function hsDetail(g, i) {
         <td class="di-small">${esc(x.remarks || '')}</td>
         <td class="di-small">${esc(x.tally_msg || x.status || '')}</td></tr>`).join('');
     const sum = k => it.reduce((a, x) => a + (+x[k] || 0), 0);
-    return `<div class="hs-body">
+    return `<div class="hs-body">${g.action === 'DR already uploaded' ? `<ul class="hs-notes">${g.details.map(d => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}
         <div class="hs-tools"><span class="di-small">${it.length} invoice(s) · taxable ₹${inr(sum('amount'))} · GST ₹${inr(sum('cgst') + sum('sgst') + sum('igst'))} · total ₹${inr(sum('total'))}</span>
             <button class="btn btn-secondary btn-sm" onclick="hsCsv(${i})">Download (Excel CSV)</button></div>
         <div class="table-wrapper"><table class="data-table compact hs-table">

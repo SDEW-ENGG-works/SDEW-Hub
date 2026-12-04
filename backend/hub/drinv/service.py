@@ -698,10 +698,12 @@ def add_pdf(name, data, inv_date=None, price_date=None):
     done = dr_invoiced({x["dr_no"] for x in lines})
     con = get_db()
     made, skipped, others = 0, 0, set()
+    new_ids, old_rows = [], []
     for x in lines:
-        ex = one("SELECT id, created_by FROM drinv_drafts WHERE dr_no=? AND part=?", (x["dr_no"], x["part"]))
+        ex = one("SELECT * FROM drinv_drafts WHERE dr_no=? AND part=?", (x["dr_no"], x["part"]))
         if ex:
             skipped += 1
+            old_rows.append(ex)
             if (ex.get("created_by") or "") != _user():
                 others.add(ex.get("created_by") or "someone else")
             continue
@@ -723,6 +725,7 @@ def add_pdf(name, data, inv_date=None, price_date=None):
         con.execute(f"INSERT INTO drinv_drafts({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
                     tuple(d[c] for c in cols))
         made += 1
+        new_ids.append((x["dr_no"], x["part"]))
     con.commit()
     dr = lines[0]["dr_no"]
     msg = f"DR {dr}: {made} invoice draft{'s' if made != 1 else ''}"
@@ -733,8 +736,18 @@ def add_pdf(name, data, inv_date=None, price_date=None):
     from . import dqms_link
     dqms_link.push_drs(lines, name)                     # the same DR for DQMS Upload
     made_rows = [snap(r) for r in rows(f"SELECT * FROM drinv_drafts WHERE dr_no IN ({','.join('?' * len(lines))})",
-                                       tuple(x["dr_no"] for x in lines))]
-    log_event("Uploaded DR", f"{name}: {msg}", [f"DR {x['dr_no']} {x['part']}" for x in lines], made_rows)
+                                       tuple(x["dr_no"] for x in lines)) if (r["dr_no"], r["part"]) in set(new_ids)]
+    if made:
+        log_event("Uploaded DR", f"{name}: {msg}", [f"DR {k[0]} {k[1]}" for k in new_ids], made_rows)
+    if skipped:                                         # History > "DR already uploaded": what was there, by whom
+        who = {(r.get("created_by") or "someone else") for r in old_rows}
+        log_event("DR already uploaded",
+                  f"{name}: DR {dr} - {skipped} line(s) already uploaded by {', '.join(sorted(who))}"
+                  + (f" (already invoiced in Tally as {done[dr]})" if dr in done else ""),
+                  [r.get("inv_no") or f"DR {r['dr_no']} {r['part']}" for r in old_rows],
+                  [dict(snap(r), remarks=f"Uploaded earlier by {r.get('created_by') or '?'} on "
+                                         f"{(r.get('created_at') or '')[:16].replace('T', ' ')} - {r.get('status')}")
+                   for r in old_rows])
     return dict(message=msg, made=made, skipped=skipped, po_no=lines[0].get("order_no") or "")
 
 
