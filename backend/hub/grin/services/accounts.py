@@ -57,13 +57,25 @@ def save(b):
     return s
 
 
-def _key_id(r):
+def _grin_pos():
+    """invoice -> the PO TAFE GRINed it against (grin_lines, from TAFE Channel)."""
+    from ..db import rows
+    from .norm import inv_key
+    out = {}
+    for g in rows("SELECT invoice_no, po_no FROM grin_lines WHERE po_no IS NOT NULL AND po_no<>'' ORDER BY grin_date"):
+        out.setdefault(inv_key(g["invoice_no"]), g["po_no"])
+    return out
+
+
+def _key_id(r, po=None):
     """DS1615$<PO>$<invoice no digits><year digits>$<ddmmyyyy> - e.g. 14104/25-26 of 17-10-2025 on PO 1010015297
-    -> DS1615$1010015297$141042526$17102025 (the key TAFE Channel shows for the invoice)."""
+    -> DS1615$1010015297$141042526$17102025 (the key TAFE Channel shows for the invoice).
+    PO: the one TAFE GRINed the invoice against when it is GRINed (TAFE's own record - it also mends Tally PO
+    typos like 12100000691), else the PO on the Tally invoice."""
     no = re.sub(r"\D", "", r["inv_no"] or "")
     d = r["inv_date"] or ""
     dd = f"{d[8:10]}{d[5:7]}{d[0:4]}" if len(d) >= 10 else ""
-    return f"{SUPPLIER}${r['order_no'] or ''}${no}${dd}"
+    return f"{SUPPLIER}${po or r['order_no'] or ''}${no}${dd}"
 
 
 def _item(p):
@@ -79,6 +91,7 @@ def lines(as_of=None):
     """Unpaid TAFE invoices, one line per invoice, in the sheet's layout (first part of the invoice and its qty,
     as in the hand-made sheet)."""
     data = st.build(as_of)
+    gpo = _grin_pos()
     out = []
     for r in data["rows"]:
         if r["status"] == st.PAID:
@@ -91,7 +104,7 @@ def lines(as_of=None):
                         part=parts[0]["part"] if parts else "", item=_item(parts[0]) if parts else "",
                         qty=parts[0]["qty"] if parts else r["qty"], n_parts=len(parts), inv_qty=r["qty"],
                         grn_no=grn, grn_date=f"{gd[8:10]}/{gd[5:7]}/{gd[0:4]}" if len(gd) >= 10 else "",
-                        key_id=_key_id(r), grn=bool(grn)))
+                        key_id=_key_id(r, gpo.get(r["inv_key"]) if grn else None), grn=bool(grn)))
     out.sort(key=lambda x: (x["party"], x["inv_date"], x["inv_no"]))
     return dict(as_of=data["as_of"], dates=data["dates"], lines=out)
 
