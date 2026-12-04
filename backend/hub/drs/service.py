@@ -156,12 +156,19 @@ def _age(iso, today):
 def summary():
     """Per plant: pending DR count, quantity, by status, by age, by part; and the pending lines."""
     from ..services.cache import cached
-    return cached("drs.summary", ("tafe_drs",), _summary, extra=date.today().isoformat() + "|v5")
+    return cached("drs.summary", ("tafe_drs", "drinv_drafts"), _summary, extra=date.today().isoformat() + "|v6")
 
 
 def _summary():
     today = date.today()
     all_rows = rows("SELECT * FROM tafe_drs ORDER BY issue_date DESC, dr_no DESC")
+    # done = invoiced: the invoice was sent to Tally from DR -> Invoice (counts at once, before TAFE updates the DR),
+    # or TAFE no longer shows the DR as Open / Pending for invoice updation. The rest is pending.
+    try:
+        hub_done = {(r["dr_no"], (r["part"] or "").upper()) for r in rows(
+            "SELECT dr_no, part FROM drinv_drafts WHERE status='sent' AND dr_no<>''")}
+    except Exception:  # noqa: BLE001
+        hub_done = set()
     plants = {}
     pending = []
     daily = {}                     # (issue date, plant) -> DR lines issued that day, and how many are still pending
@@ -171,7 +178,7 @@ def _summary():
                                                                             drs=0, qty=0.0, pending=0, pending_qty=0.0))
             x["drs"] += 1
             x["qty"] += r["qty"] or 0
-            if (r["status"] or "") in PENDING:
+            if (r["status"] or "") in PENDING and (r["dr_no"], (r["part"] or "").upper()) not in hub_done:
                 x["pending"] += 1
                 x["pending_qty"] += r["qty"] or 0
         p = plants.setdefault(r["plant"] or "?", dict(plant=r["plant"], drs=0, qty=0.0, pending=0, pending_qty=0.0,
@@ -184,6 +191,9 @@ def _summary():
         if st == LR_WAIT:
             p["lr_wait"] = p.get("lr_wait", 0) + 1
         if st not in PENDING:
+            continue
+        if (r["dr_no"], (r["part"] or "").upper()) in hub_done:      # invoiced from the hub, TAFE not updated yet
+            p["hub_done"] = p.get("hub_done", 0) + 1
             continue
         q = r["qty"] or 0
         age = _age(r["issue_date"], today)

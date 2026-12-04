@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
     <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
     <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
-    <link rel="stylesheet" href="css/40-drs.css?v=0e12b416ea">
+    <link rel="stylesheet" href="css/40-drs.css?v=6ed70e683b">
     <link rel="stylesheet" href="/css/hub.css?v=37c6e7d030">
     <script src="/js/hubbar.js?v=e33d32273b"></script>
 </head>
@@ -78,8 +78,9 @@
             <div class="section-header">
                 <div>
                     <h2>DRs per day</h2>
-                    <p class="section-desc">How many DR lines TAFE issued each day in the last 90 days (by issue date), and how many of
-                        each day's DRs are still pending now (Open or Pending for invoice updation). Point at a bar for the numbers.</p>
+                    <p class="section-desc">Each day's DRs (by issue date): how many TAFE issued, how many are done (invoice sent from
+                        DR → Invoice, or no longer Open / Pending for invoice updation on TAFE Channel) and how many are still pending,
+                        with the completion % (12 done of 24 = 50%). Point at a day for its numbers.</p>
                 </div>
             </div>
             <div class="card">
@@ -89,7 +90,7 @@
                     <div class="dr-chips" id="dd-range"></div>
                 </div>
                 <div class="dd-stats" id="dd-stats"></div>
-                <div class="dd-legend"><span><i class="done"></i>Invoiced / closed</span><span><i class="pend"></i>Still pending</span></div>
+                <div class="dd-legend" id="dd-legend"></div>
                 <div class="dd-chart" id="dd-chart"></div>
             </div>
             <div class="card">
@@ -114,7 +115,7 @@
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
-    <script src="js/main.js?v=e220793edf"></script>
+    <script src="js/main.js?v=6616575f9d"></script>
 </body>
 
 </html>

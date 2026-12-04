@@ -55,15 +55,29 @@
 .dr-range .rg-n { font-size: .78rem; color: var(--muted, #64748b); }
 
 /* DRs per day */
-.dd-stats { display: flex; flex-wrap: wrap; gap: .6rem 1.6rem; margin: .4rem 0 .6rem; font-size: .82rem; color: var(--muted, #64748b); }
-.dd-stats b { display: block; font-size: 1.25rem; color: var(--ink, #0f172a); }
-.dd-legend { display: flex; gap: 1rem; font-size: .76rem; color: var(--muted, #64748b); margin-bottom: .3rem; }
-.dd-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: .3rem; vertical-align: -1px; }
-.dd-legend i.done, .dd-chart .done { background: #93c5fd; fill: #93c5fd; }
-.dd-legend i.pend, .dd-chart .pend { background: #f59e0b; fill: #f59e0b; }
+.dd-stats { display: flex; flex-wrap: wrap; gap: .8rem 2rem; margin: .6rem 0 .8rem; font-size: .8rem; color: var(--muted, #64748b); }
+.dd-stats small { display: block; text-transform: uppercase; letter-spacing: .04em; font-size: .68rem; }
+.dd-stats b { display: block; font-size: 1.45rem; color: var(--ink, #0f172a); line-height: 1.2; }
+.dd-stats b.ok { color: #15803d; }
+.dd-stats .of, .dr-split .of { font-size: .62em; color: #64748b; font-weight: 600; }
+.dd-legend { display: flex; gap: 1.1rem; font-size: .76rem; color: var(--muted, #64748b); margin-bottom: .2rem; }
+.dd-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: .35rem; vertical-align: 3px; }
+.dd-legend i.l-iss { background: #2563eb; } .dd-legend i.l-done { background: #16a34a; } .dd-legend i.l-pend { background: #ea580c; }
+.dd-legend i.l-pct { background: #0f766e; }
 .dd-chart { width: 100%; overflow-x: auto; }
-.dd-chart svg { display: block; min-width: 640px; }
+.dd-chart svg { display: block; min-width: 680px; }
 .dd-chart text { font: 10px Inter, system-ui, sans-serif; fill: #64748b; }
 .dd-chart .grid { stroke: #eef2f7; }
-.dd-chart rect.bar:hover { opacity: .75; }
 .dd-chart .sun { fill: #f8fafc; }
+.dd-chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dd-chart .line.l-iss { stroke: #2563eb; } .dd-chart .line.l-done { stroke: #16a34a; } .dd-chart .line.l-pend { stroke: #ea580c; }
+.dd-chart .line.l-pct { stroke: #0f766e; stroke-width: 2.2; }
+.dd-chart .area { fill: rgba(15, 118, 110, .10); }
+.dd-chart .pt { stroke: #fff; stroke-width: 1.2; }
+.dd-chart .pt.l-iss { fill: #2563eb; } .dd-chart .pt.l-done { fill: #16a34a; } .dd-chart .pt.l-pend { fill: #ea580c; } .dd-chart .pt.l-pct { fill: #0f766e; }
+.dd-chart .hov { fill: transparent; } .dd-chart .hov:hover { fill: rgba(15, 23, 42, .04); }
+.dd-pc { display: inline-block; width: 60px; height: 6px; background: #f1f5f9; border-radius: 999px; margin-right: .4rem; vertical-align: middle; overflow: hidden; }
+.dd-pc span { display: block; height: 100%; background: #16a34a; }
+.dr-split .pc { color: #b45309; font-weight: 600; } .dr-split .pc.full { color: #15803d; }
+.dr-split b { white-space: nowrap; }
+.dr-split var { font-style: normal; display: inline; }

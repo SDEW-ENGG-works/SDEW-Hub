@@ -36,11 +36,13 @@ function render() {
                 const t = d.today || todayIsoDr(), ls = d.pending.filter(r => !key || r.plant === key);
                 const tn = ls.filter(r => r.issue_date === t), on = ls.filter(r => r.issue_date !== t);
                 const sq = a => q0(a.reduce((x, r) => x + (r.qty || 0), 0));
-                return `<div class="dr-split"><span><small>Today · ${dmy(t).slice(0, 5)}</small><b>${tn.length}</b><em>${sq(tn)} nos</em></span><i>+</i>
+                const td = (d.daily || []).filter(x => x.date === t && (!key || x.plant === key));
+                const iss = td.reduce((a, x) => a + x.drs, 0), dn = iss - tn.length, pc = iss ? Math.round(100 * dn / iss) : 0;
+                return `<div class="dr-split"><span title="Today's DRs still pending / issued today"><small>Today · ${dmy(t).slice(0, 5)}</small><b>${tn.length}<var class="of">/${iss}</var></b><em>${sq(tn)} nos · <var class="pc ${pc >= 100 ? 'full' : ''}">${dn} done · ${pc}%</var></em></span><i>+</i>
                     <span><small>Old</small><b>${on.length}</b><em>${sq(on)} nos</em></span><i>=</i>
                     <span class="tot"><small>Total</small><b>${ls.length}</b><em>${sq(ls)} nos</em></span></div>`;
             })()}
-            <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs in 90 days${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}${p.lr_wait ? ` · ${p.lr_wait} invoiced, waiting for LR (not counted)` : ''}</div>
+            <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs in 90 days${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}${p.lr_wait ? ` · ${p.lr_wait} invoiced, waiting for LR (not counted)` : ''}${p.hub_done ? ` · ${p.hub_done} invoiced from DR → Invoice, TAFE not updated yet (not counted)` : ''}</div>
             <div class="st">${sts || '<span class="muted">nothing pending</span>'}</div>
             <div class="dr-age">${['0-7', '8-15', '16-30', '31+'].map((k, i) => `<span class="a${i}" style="width:${100 * (a[k] || 0) / tot}%" title="${k} days: ${a[k] || 0}"></span>`).join('')}</div>
             <div class="dr-age-l"><span>0-7 d: ${a['0-7'] || 0}</span><span>8-15: ${a['8-15'] || 0}</span><span>16-30: ${a['16-30'] || 0}</span><span>31+: ${a['31+'] || 0}</span></div>
@@ -53,6 +55,7 @@ function render() {
         Object.entries(p.age).forEach(([k, v]) => { all.age[k] = (all.age[k] || 0) + v; });
         if (p.oldest && (!all.oldest || p.oldest < all.oldest)) all.oldest = p.oldest;
         all.lr_wait = (all.lr_wait || 0) + (p.lr_wait || 0);
+        all.hub_done = (all.hub_done || 0) + (p.hub_done || 0);
     });
     // MDU and DBR always; the other plants once TAFE Channel has DRs for them
     const keys = (d.order || ['MDU', 'DBR']).filter(k => ['MDU', 'DBR'].includes(k) || by[k]);
@@ -158,8 +161,8 @@ function switchView(name) {
     if (name === 'daily') renderDaily();
 }
 
-// ---------- DRs per day: DR lines issued each day (bars), the part still pending on top
-const DD = { plant: '', measure: 'drs', range: 90 };
+// ---------- DRs per day: issued, done (invoiced) and pending each day, as a line chart (point to point)
+const DD = { plant: '', measure: 'drs', show: 'count', range: 30 };
 function renderDaily() {
     const d = DR.data;
     if (!d) return;
@@ -169,15 +172,13 @@ function renderDaily() {
             `<button class="dr-chip ${String(cur) === String(k) ? 'on' : ''}" onclick="${set}=${typeof k === 'number' ? k : `'${k}'`};renderDaily()">${esc(l)}</button>`).join('');
     };
     chips('dd-plant', [['', 'All plants'], ...keys.map(k => [k, k])], DD.plant, 'DD.plant');
-    chips('dd-measure', [['drs', 'DR lines'], ['qty', 'Quantity (nos)']], DD.measure, 'DD.measure');
+    chips('dd-measure', [['count', 'Issued · done · pending'], ['pct', 'Completion %']], DD.show, 'DD.show');
     chips('dd-range', [[30, 'Last 30 days'], [60, '60 days'], [90, '90 days']], DD.range, 'DD.range');
-    // one entry per calendar day, days with no DR included
     const end = new Date((d.today || todayIsoDr()) + 'T00:00:00');
     const days = [];
     for (let i = DD.range - 1; i >= 0; i--) {
         const t = new Date(end); t.setDate(end.getDate() - i);
-        const iso = new Date(t - t.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-        days.push({ date: iso, drs: 0, qty: 0, pending: 0, pending_qty: 0 });
+        days.push({ date: new Date(t - t.getTimezoneOffset() * 60000).toISOString().slice(0, 10), drs: 0, qty: 0, pending: 0, pending_qty: 0 });
     }
     const by = Object.fromEntries(days.map(x => [x.date, x]));
     (d.daily || []).forEach(x => {
@@ -185,49 +186,61 @@ function renderDaily() {
         if (!t || (DD.plant && x.plant !== DD.plant)) return;
         t.drs += x.drs; t.qty += x.qty; t.pending += x.pending; t.pending_qty += x.pending_qty;
     });
-    const tot = k => days.reduce((a, x) => a + x[k], 0);
-    const m = DD.measure, pm = m === 'drs' ? 'pending' : 'pending_qty', unit = m === 'drs' ? 'DR lines' : 'nos';
-    const work = days.filter(x => x.drs);
-    const top = days.reduce((a, x) => (x[m] > a[m] ? x : a), days[0]);
+    days.forEach(x => { x.done = x.drs - x.pending; x.pct = x.drs ? 100 * x.done / x.drs : null; });
+    const work = days.filter(x => x.drs), last = days[days.length - 1];
+    const sum = k => work.reduce((a, x) => a + x[k], 0);
+    const pc = (a, b) => b ? Math.round(100 * a / b) : 0;
     document.getElementById('dd-stats').innerHTML = `
-        <span><b>${q0(tot(m))}</b>${unit} issued in ${DD.range} days</span>
-        <span><b>${q0(work.length ? tot(m) / work.length : 0)}</b>a day on average (${work.length} days with DRs)</span>
-        <span><b>${q0(top[m])}</b>most in a day · ${dmy(top.date)} ${dayName(top.date)}</span>
-        <span><b>${q0(tot(pm))}</b>still pending</span>`;
-    // the chart: plain SVG, a bar per day, pending part stacked on top
-    const W = Math.max(640, days.length * 14), H = 230, L = 36, B = 30, T = 10, pw = W - L - 8, ph = H - B - T;
-    const max = Math.max(1, ...days.map(x => x[m]));
-    const raw = max / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));        // round grid steps: 1, 2, 5 x 10^n
-    const tick = [1, 2, 5, 10].map(k => k * mag).find(k => k >= raw), nice = Math.ceil(max / tick) * tick;
-    const y = v => T + ph - (v / nice) * ph, bw = pw / days.length;
+        <span><small>Today ${dmy(last.date).slice(0, 5)}</small><b>${q0(last.pending)}<span class="of">/${q0(last.drs)}</span></b>pending / issued · ${q0(last.done)} done</span>
+        <span><small>Today's completion</small><b class="${pc(last.done, last.drs) >= 100 ? 'ok' : ''}">${pc(last.done, last.drs)}%</b>${q0(last.done)} of ${q0(last.drs)} invoiced</span>
+        <span><small>${DD.range} days</small><b>${pc(sum('done'), sum('drs'))}%</b>${q0(sum('done'))} of ${q0(sum('drs'))} invoiced · ${q0(sum('pending'))} pending</span>
+        <span><small>Per day</small><b>${q0(work.length ? sum('drs') / work.length : 0)}</b>DRs issued on average</span>`;
+    // series
+    const S = DD.show === 'pct'
+        ? [{ k: 'pct', name: 'Completion %', cls: 'l-pct' }]
+        : [{ k: 'drs', name: 'Issued', cls: 'l-iss' }, { k: 'done', name: 'Done (invoiced)', cls: 'l-done' }, { k: 'pending', name: 'Pending', cls: 'l-pend' }];
+    document.getElementById('dd-legend').innerHTML = S.map(s => `<span><i class="${s.cls}"></i>${s.name}</span>`).join('');
+    const W = Math.max(680, document.getElementById('dd-chart').clientWidth || 0), H = 280, L = 40, R = 14, B = 28, T = 14, pw = W - L - R, ph = H - B - T;
+    let max = DD.show === 'pct' ? 100 : Math.max(1, ...days.map(x => x.drs));
+    const raw = max / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const tick = DD.show === 'pct' ? 25 : [1, 2, 5, 10].map(k => k * mag).find(k => k >= raw);
+    const top = Math.ceil(max / tick) * tick;
+    const X = i => L + (days.length === 1 ? pw / 2 : i * pw / (days.length - 1)), Y = v => T + ph - (v / top) * ph;
     let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="DRs per day">`;
-    for (let v = 0; v <= nice + 1e-9; v += tick) {
-        svg += `<line class="grid" x1="${L}" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${q0(v)}</text>`;
-    }
-    days.forEach((x, i) => {
-        const x0 = L + i * bw, w = Math.max(2, bw - 2);
-        const dt = new Date(x.date + 'T00:00:00');
-        if (dt.getDay() === 0) svg += `<rect class="sun" x="${x0}" y="${T}" width="${bw}" height="${ph}"/>`;
-        const done = x[m] - x[pm];
-        const tip = `${dmy(x.date)} ${dayName(x.date)}: ${q0(x.drs)} DR lines (${q0(x.qty)} nos), ${q0(x.pending)} still pending (${q0(x.pending_qty)} nos)`;
-        svg += `<g><title>${esc(tip)}</title>`;
-        if (done > 0) svg += `<rect class="bar done" x="${x0 + 1}" y="${y(x[m])}" width="${w}" height="${y(x[pm]) - y(x[m])}"/>`;
-        if (x[pm] > 0) svg += `<rect class="bar pend" x="${x0 + 1}" y="${y(x[pm])}" width="${w}" height="${T + ph - y(x[pm])}"/>`;
-        if (!x[m]) svg += `<rect x="${x0}" y="${T}" width="${bw}" height="${ph}" fill="transparent"/>`;
-        svg += '</g>';
-        const every = days.length > 45 ? 7 : days.length > 20 ? 3 : 1;
-        if ((days.length - 1 - i) % every === 0)
-            svg += `<text x="${x0 + bw / 2}" y="${H - B + 14}" text-anchor="middle">${x.date.slice(8, 10)}/${x.date.slice(5, 7)}</text>`;
+    days.forEach((x, i) => { if (new Date(x.date + 'T00:00:00').getDay() === 0) svg += `<rect class="sun" x="${X(i) - pw / days.length / 2}" y="${T}" width="${pw / days.length}" height="${ph}"/>`; });
+    for (let v = 0; v <= top + 1e-9; v += tick)
+        svg += `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end">${q0(v)}${DD.show === 'pct' ? '%' : ''}</text>`;
+    S.forEach(s => {
+        let dpath = '', pen = false;
+        // days with no DR (Sundays, holidays) are skipped: the line runs straight from the day before to the day after
+        days.forEach((x, i) => { const v = x[s.k]; if (v == null || !x.drs) return; dpath += `${pen ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`; pen = true; });
+        if (DD.show === 'pct') {          // a soft fill under the % line, like a price chart
+            const pts = days.map((x, i) => x.pct == null ? null : [X(i), Y(x.pct)]).filter(Boolean);
+            if (pts.length > 1) svg += `<path class="area" d="M${pts[0][0]},${Y(0)}L${pts.map(p => p.join(',')).join('L')}L${pts[pts.length - 1][0]},${Y(0)}Z"/>`;
+        }
+        svg += `<path class="line ${s.cls}" d="${dpath}"/>`;
+        days.forEach((x, i) => { if (x[s.k] != null && x.drs) svg += `<circle class="pt ${s.cls}" cx="${X(i)}" cy="${Y(x[s.k])}" r="${days.length > 60 ? 2 : 3}"/>`; });
     });
-    svg += `<line x1="${L}" x2="${W - 8}" y1="${T + ph}" y2="${T + ph}" stroke="#cbd5e1"/></svg>`;
+    // hover strip per day: one tooltip with every number of that day
+    const step = pw / Math.max(1, days.length - 1);
+    days.forEach((x, i) => {
+        const tip = `${dmy(x.date)} ${dayName(x.date)}\nIssued ${q0(x.drs)} DR lines (${q0(x.qty)} nos)\nDone ${q0(x.done)} · Pending ${q0(x.pending)}\nCompletion ${x.drs ? Math.round(x.pct) + '%' : '-'}`;
+        svg += `<rect class="hov" x="${X(i) - step / 2}" y="${T}" width="${step}" height="${ph}"><title>${esc(tip)}</title></rect>`;
+        const every = days.length > 45 ? 7 : days.length > 20 ? 3 : 1;
+        if ((days.length - 1 - i) % every === 0) svg += `<text x="${X(i)}" y="${H - B + 16}" text-anchor="middle">${x.date.slice(8, 10)}/${x.date.slice(5, 7)}</text>`;
+    });
+    svg += `<line x1="${L}" x2="${W - R}" y1="${T + ph}" y2="${T + ph}" stroke="#cbd5e1"/></svg>`;
     document.getElementById('dd-chart').innerHTML = svg;
-    // day by day table, newest first, days with DRs only
-    document.getElementById('dd-table').innerHTML = `<thead><tr><th>Issue date</th><th>Day</th><th class="num">DR lines</th><th class="num">Quantity</th>
-        <th class="num">Still pending</th><th class="num">Pending qty</th></tr></thead><tbody>` +
-        work.slice().reverse().map(x => `<tr><td><b>${dmy(x.date)}</b></td><td>${dayName(x.date)}</td><td class="num"><b>${q0(x.drs)}</b></td>
-            <td class="num">${q0(x.qty)}</td><td class="num">${x.pending ? `<b style="color:#b45309">${q0(x.pending)}</b>` : '0'}</td>
-            <td class="num">${q0(x.pending_qty)}</td></tr>`).join('') + '</tbody>';
+    if (!window._ddResize) { window._ddResize = true; window.addEventListener('resize', () => { if (document.getElementById('daily-view').classList.contains('active')) renderDaily(); }); }
+    document.getElementById('dd-table').innerHTML = `<thead><tr><th>Issue date</th><th>Day</th><th class="num">Issued</th><th class="num">Done</th>
+        <th class="num">Pending</th><th class="num">Completion</th><th class="num">Quantity</th><th class="num">Pending qty</th></tr></thead><tbody>` +
+        work.slice().reverse().map(x => { const p = Math.round(x.pct); return `<tr><td><b>${dmy(x.date)}</b></td><td>${dayName(x.date)}</td>
+            <td class="num"><b>${q0(x.drs)}</b></td><td class="num">${q0(x.done)}</td>
+            <td class="num">${x.pending ? `<b style="color:#b45309">${q0(x.pending)}</b>` : '0'}</td>
+            <td class="num"><span class="dd-pc"><span style="width:${p}%"></span></span><b>${p}%</b></td>
+            <td class="num">${q0(x.qty)}</td><td class="num">${q0(x.pending_qty)}</td></tr>`; }).join('') + '</tbody>';
 }
+
 
 // History: every PEN sheet Excel downloaded, with its time, stored by the server
 async function loadHistory() {
