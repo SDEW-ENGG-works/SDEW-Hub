@@ -693,6 +693,11 @@ def add_pdf(name, data, inv_date=None, price_date=None):
     lines = dr_pdf.parse_pdf(data)
     if not lines:
         raise ValueError("Not a TAFE Delivery Request (no DR number / part lines found)")
+    return add_lines(lines, name, inv_date, price_date)
+
+
+def add_lines(lines, name, inv_date=None, price_date=None):
+    """The lines of ONE DR (from its PDF, or picked from Pending DRs) -> drafts, one per part."""
     inv_date = inv_date or date.today().isoformat()
     hist = history([x["part"] for x in lines])
     done = dr_invoiced({x["dr_no"] for x in lines})
@@ -1670,3 +1675,67 @@ def dqms_sync():
     if r["invoices"] or r["drs"]:
         log_event("Linked to DQMS", f"{r['invoices']} invoice(s), {r['drs']} DR line(s) copied to DQMS Upload")
     return r
+
+
+# ------------------------------------------------------------------ DRs picked from Pending DRs (no PDF upload)
+PICK_SOURCE = "Pending DRs (TAFE Channel)"
+
+
+def pending_for_pick(owner=None):
+    """Pending DRs of the TAFE plants (TAFE Channel > DR Itemwise Report, the Pending DRs page) to pick from,
+    each marked when it already has an invoice draft here (by whom, its status) or a Tally invoice."""
+    from ..drs import service as drs
+    ph = ",".join("?" * len(drs.PENDING))
+    tp = ",".join("?" * len(TAFE_PLANTS))
+    ls = rows(f"SELECT dr_no, part, plant, issue_date, issue_time, order_no, part_name, bin, req_units, unit_size, qty, "
+              f"status FROM tafe_drs WHERE status IN ({ph}) AND plant IN ({tp}) ORDER BY issue_date DESC, dr_no DESC, part",
+              tuple(drs.PENDING) + TAFE_PLANTS)
+    have = {}
+    if ls:
+        nos = sorted({r["dr_no"] for r in ls})
+        for i in range(0, len(nos), 400):
+            part = nos[i:i + 400]
+            for d in rows(f"SELECT dr_no, part, created_by, status, inv_no FROM drinv_drafts WHERE dr_no IN "
+                          f"({','.join('?' * len(part))})", tuple(part)):
+                have[(d["dr_no"], d["part"])] = d
+    tally = dr_invoiced({r["dr_no"] for r in ls}) if ls else {}
+    today = date.today()
+    out = []
+    for r in ls:
+        h = have.get((r["dr_no"], r["part"]))
+        try:
+            age = (today - date.fromisoformat(r["issue_date"])).days
+        except (TypeError, ValueError):
+            age = None
+        out.append(dict(r, age=age, drafted=bool(h), drafted_by=(h or {}).get("created_by") or "",
+                        draft_status=(h or {}).get("status") or "", draft_inv=(h or {}).get("inv_no") or "",
+                        tally_inv=tally.get(r["dr_no"]) or ""))
+    from ..db import get_setting
+    return dict(lines=out, fetched=get_setting("drs.fetched"), plants=list(TAFE_PLANTS))
+
+
+def add_from_pending(keys, inv_date=None, price_date=None):
+    """Picked Pending DR lines [[dr_no, part], ...] -> invoice drafts, the same as uploading their PDFs."""
+    want = {(str(k[0]), str(k[1]).upper()) for k in keys or [] if len(k) >= 2}
+    if not want:
+        raise ValueError("Pick at least one DR")
+    nos = sorted({k[0] for k in want})
+    got = rows(f"SELECT * FROM tafe_drs WHERE dr_no IN ({','.join('?' * len(nos))}) ORDER BY dr_no, part", tuple(nos))
+    by_dr = {}
+    for r in got:
+        if (r["dr_no"], (r["part"] or "").upper()) not in want:
+            continue
+        by_dr.setdefault(r["dr_no"], []).append(dict(
+            dr_no=r["dr_no"], part=(r["part"] or "").upper(), order_no=r["order_no"] or "", descr=r["part_name"] or "",
+            bin=r["bin"] or "", req=int(r["req_units"] or 0) if r["req_units"] is not None else None,
+            size=r["unit_size"], qty=r["qty"]))
+    if not by_dr:
+        raise ValueError("Those DRs are not in the Pending DRs list any more - fetch Pending DRs again")
+    out, made, skipped = [], 0, 0
+    for dr, lines in by_dr.items():
+        r = add_lines(lines, PICK_SOURCE, inv_date, price_date)
+        made += r["made"]
+        skipped += r["skipped"]
+        out.append(r["message"])
+    return dict(made=made, skipped=skipped, drs=len(by_dr), messages=out,
+                po_no=next(iter(by_dr.values()))[0]["order_no"])

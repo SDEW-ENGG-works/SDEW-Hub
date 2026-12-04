@@ -54,6 +54,22 @@ def upload(req):
         raise ApiError(f"Could not read {name}: {e}")
 
 
+@route("GET", r"/api/pending-drs")
+def pending_drs(req):
+    """Pending DRs (MDU / DBR) to pick instead of uploading their PDFs."""
+    return service.pending_for_pick()
+
+
+@route("POST", r"/api/from-pending")
+def from_pending(req):
+    b = req.json or {}
+    try:
+        return service.add_from_pending(b.get("keys"), b.get("date") or None, b.get("price_date") or None)
+    except ValueError as e:
+        service.log_event("Upload failed", f"Picked from Pending DRs: {e}")
+        raise ApiError(str(e))
+
+
 @route("POST", r"/api/drafts/(?P<id>\d+)")
 def edit(req):
     try:

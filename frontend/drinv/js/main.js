@@ -775,3 +775,99 @@ async function addLine(id) {
     if (inputs.length) inputs[inputs.length - 1].focus();
 }
 function delLine(id, i) { return lineOp(id, { line_del: i }); }
+
+
+// ---------- Add DRs: pick them from the Pending DRs list (TAFE Channel's DR Itemwise Report) instead of uploading PDFs
+const PK = { data: null, plant: '', q: '', hide: true, sel: new Set() };
+const pkKey = r => `${r.dr_no}|${r.part}`;
+function addMode(m) {
+    document.getElementById('seg-pick').classList.toggle('on', m === 'pick');
+    document.getElementById('seg-pdf').classList.toggle('on', m === 'pdf');
+    document.getElementById('pk-panel').style.display = m === 'pick' ? '' : 'none';
+    document.getElementById('pdf-panel').style.display = m === 'pdf' ? '' : 'none';
+    try { localStorage.setItem('drinv.addMode', m); } catch (e) { /* ignore */ }
+}
+async function loadPick(toast = false) {
+    try { PK.data = await api('/api/drinv/pending-drs'); } catch (e) { return showToast(e.message, 'danger'); }
+    const keys = new Set(PK.data.lines.map(pkKey));
+    PK.sel.forEach(k => { if (!keys.has(k)) PK.sel.delete(k); });
+    renderPick();
+    if (toast) showToast(`${PK.data.lines.length} pending DR line(s)`, 'success');
+}
+function pkShown() {
+    const q = (PK.q || '').toLowerCase().trim();
+    return (PK.data ? PK.data.lines : []).filter(r => (!PK.plant || r.plant === PK.plant) && (!PK.hide || !(r.drafted || r.tally_inv)) &&
+        (!q || [r.dr_no, r.part, r.part_name, r.order_no].some(x => (x || '').toLowerCase().includes(q))));
+}
+function renderPick() {
+    if (!PK.data) return;
+    const all = PK.data.lines, fresh = all.filter(r => !(r.drafted || r.tally_inv));
+    document.getElementById('pk-count').textContent = fresh.length || '';
+    document.getElementById('pk-plant').innerHTML = [['', 'Both plants'], ...PK.data.plants.map(p => [p, p])].map(([k, l]) => {
+        const n = (PK.hide ? fresh : all).filter(r => !k || r.plant === k).length;
+        return `<button class="dr-chip ${PK.plant === k ? 'on' : ''}" onclick="PK.plant='${k}';renderPick()">${l} <b>${n}</b></button>`;
+    }).join('');
+    const f = PK.data.fetched ? new Date(PK.data.fetched) : null;
+    document.getElementById('pk-when').innerHTML = f ? `Pending DRs fetched ${esc(f.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))} · <a href="/drs/">open Pending DRs</a>` : '';
+    const rs = pkShown();
+    const free = rs.filter(r => !r.drafted);
+    const allOn = free.length && free.every(r => PK.sel.has(pkKey(r)));
+    const age = a => a == null ? '' : `<span class="pk-age ${a <= 7 ? 'a0' : a <= 15 ? 'a1' : a <= 30 ? 'a2' : 'a3'}">${a} d</span>`;
+    const st = s => s === 'OPEN' ? '<span class="pk-st open">Open</span>' : '<span class="pk-st inv">Pending inv. updation</span>';
+    document.getElementById('pk-table').innerHTML = `<thead><tr>
+        <th style="width:32px"><input type="checkbox" ${allOn ? 'checked' : ''} onchange="pkAll(this.checked)" title="Tick every DR shown"></th>
+        <th>DR no</th><th>Issued</th><th>Plant</th><th>Part</th><th>Bin</th><th class="num">Units × size</th><th class="num">Qty</th><th>Status</th><th></th></tr></thead><tbody>` +
+        (rs.length ? rs.map(r => {
+            const k = pkKey(r), on = PK.sel.has(k);
+            const note = r.drafted ? `<span class="pk-note">Invoice ${r.draft_inv ? esc(r.draft_inv) + ' ' : ''}made${r.drafted_by ? ' by ' + esc(r.drafted_by) : ''} · ${esc(r.draft_status)}</span>`
+                : r.tally_inv ? `<span class="pk-note warn">In Tally as ${esc(r.tally_inv)}</span>` : '';
+            return `<tr class="${on ? 'on' : ''} ${r.drafted ? 'done' : ''}" onclick="pkTick('${esc(k)}', event)">
+                <td><input type="checkbox" ${on ? 'checked' : ''} ${r.drafted ? 'disabled' : ''}></td>
+                <td><b class="mono">${esc(r.dr_no)}</b><div class="di-small">PO ${esc(r.order_no || '')}</div></td>
+                <td>${dmy(r.issue_date)} ${age(r.age)}</td><td><b>${esc(r.plant)}</b></td>
+                <td><b class="mono">${esc(r.part)}</b><div class="di-small">${esc(r.part_name || '')}</div></td>
+                <td class="di-small">${esc(r.bin || '')}</td><td class="num">${num(r.req_units)} × ${num(r.unit_size)}</td>
+                <td class="num"><b>${num(r.qty)}</b></td><td>${st(r.status)}</td><td>${note}</td></tr>`;
+        }).join('') : `<tr><td colspan="10" class="pk-empty">${all.length ? 'No pending DRs match.' : 'No pending DRs yet - fetch them on the Pending DRs page.'}</td></tr>`) + '</tbody>';
+    pkSum();
+}
+function pkSum() {
+    const ls = (PK.data ? PK.data.lines : []).filter(r => PK.sel.has(pkKey(r)));
+    const drs = new Set(ls.map(r => r.dr_no)).size, qty = ls.reduce((a, r) => a + (+r.qty || 0), 0);
+    document.getElementById('pk-sum').innerHTML = ls.length
+        ? `<b>${drs}</b> DR${drs > 1 ? 's' : ''} · ${ls.length} line${ls.length > 1 ? 's' : ''} · ${q0n(qty)} nos ticked <a href="javascript:void(0)" onclick="PK.sel.clear();renderPick()">clear</a>`
+        : 'Tick the DRs to invoice';
+    const b = document.getElementById('pk-go');
+    b.disabled = !ls.length;
+    b.textContent = ls.length ? `Create ${ls.length} invoice${ls.length > 1 ? 's' : ''}` : 'Create invoices';
+}
+const q0n = n => (+n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+function pkTick(k, ev) {
+    if (ev && ev.target && ev.target.tagName === 'A') return;
+    const r = PK.data.lines.find(x => pkKey(x) === k);
+    if (!r || r.drafted) return;
+    PK.sel.has(k) ? PK.sel.delete(k) : PK.sel.add(k);
+    renderPick();
+}
+function pkAll(on) {
+    pkShown().filter(r => !r.drafted).forEach(r => on ? PK.sel.add(pkKey(r)) : PK.sel.delete(pkKey(r)));
+    renderPick();
+}
+async function createFromPick() {
+    const keys = PK.data.lines.filter(r => PK.sel.has(pkKey(r))).map(r => [r.dr_no, r.part]);
+    if (!keys.length) return;
+    const btn = document.getElementById('pk-go');
+    setBusy(btn, true, 'Creating…');
+    try {
+        const r = await apiJson('/api/drinv/from-pending', 'POST', { keys, date: document.getElementById('inv-date').value || todayIso(),
+            price_date: document.getElementById('price-date').value || '' });
+        showToast(`${r.made} invoice draft(s) made from ${r.drs} DR(s)${r.skipped ? ` · ${r.skipped} already here` : ''}`, 'success');
+        PK.sel.clear();
+        DI.filter = 'open';
+        await loadDrafts();
+        if (r.po_no) { const hit = (DI.poDates || []).find(x => x[0] === r.po_no); showPo(r.po_no, hit ? hit[1] : ''); }
+    } catch (e) { showToast(e.message, 'danger'); }
+    finally { setBusy(btn, false); loadPick(); }
+}
+try { if (localStorage.getItem('drinv.addMode') === 'pdf') addMode('pdf'); } catch (e) { /* ignore */ }
+loadPick();

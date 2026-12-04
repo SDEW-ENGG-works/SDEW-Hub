@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
     <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
     <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
-    <link rel="stylesheet" href="css/40-drinv.css?v=75d71adf5a">
+    <link rel="stylesheet" href="css/40-drinv.css?v=a6b1cf670b">
     <link rel="stylesheet" href="/css/hub.css?v=37c6e7d030">
     <script src="/js/hubbar.js?v=e33d32273b"></script>
 </head>
@@ -62,14 +62,35 @@
             </div>
 
                 <div class="card">
-                    <div class="card-title">Upload Delivery Requests</div>
+                    <div class="pk-head">
+                        <div class="card-title" style="margin:0">Add Delivery Requests</div>
+                        <div class="pk-seg" role="tablist">
+                            <button id="seg-pick" class="on" onclick="addMode('pick')">Pick from Pending DRs <b id="pk-count"></b></button>
+                            <button id="seg-pdf" onclick="addMode('pdf')">Upload DR PDFs</button>
+                        </div>
+                    </div>
                     <div class="di-row"><label for="inv-date">Invoice date</label><input type="date" id="inv-date">
                         <label for="price-date">PO price as on</label><input type="date" id="price-date">
                         <label for="up-po">PO number</label><input type="text" id="up-po" class="ro-box" disabled placeholder="from the PO" style="width:120px">
                         <label for="up-po-date">PO date</label><input type="date" id="up-po-date" class="ro-box" disabled>
                         <span class="di-small">leave empty to use the PO price valid on the invoice date; pick an earlier day for the
                             price before a revision (e.g. 31-07-2026 for the old price). Each invoice can be changed in the list.</span></div>
-                    <label class="dropzone compact">
+                    <div id="pk-panel" class="pk-panel">
+                        <div class="pk-tools">
+                            <div class="pk-chips" id="pk-plant"></div>
+                            <label class="pk-toggle"><input type="checkbox" id="pk-hide" checked onchange="PK.hide=this.checked;renderPick()"> Hide DRs already made into invoices</label>
+                            <input type="search" id="pk-q" placeholder="Find DR, part, name, PO…" oninput="PK.q=this.value;renderPick()">
+                        </div>
+                        <div class="pk-list"><table class="data-table compact pk-table" id="pk-table"></table></div>
+                        <div class="pk-foot">
+                            <span id="pk-sum" class="pk-sum">Tick the DRs to invoice</span>
+                            <span class="di-small" id="pk-when"></span>
+                            <span class="sp"></span>
+                            <button class="btn btn-secondary btn-sm" onclick="loadPick(true)">Reload list</button>
+                            <button class="btn btn-primary" id="pk-go" onclick="createFromPick()" disabled>Create invoices</button>
+                        </div>
+                    </div>
+                    <label class="dropzone compact" id="pdf-panel" style="display:none">
                         <input type="file" multiple accept=".pdf" onchange="uploadDRs(this.files); this.value=''">
                         <strong>Drop the DR PDFs here</strong><span>DeliveryRequest_….pdf from TAFE Channel, many at once</span>
                     </label>
@@ -183,7 +204,7 @@
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
-    <script src="js/main.js?v=e803e6a48f"></script>
+    <script src="js/main.js?v=7782fe7675"></script>
 </body>
 
 </html>
