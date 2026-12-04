@@ -56,3 +56,4 @@ tr.cx td { color: #94a3b8; text-decoration: line-through; }
 .dc-d input { padding: .3rem .45rem; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: .82rem; }
 .dc-act { white-space: nowrap; }
 .dc-items div { line-height: 1.45; }
+.dc-form select { padding: .5rem .65rem; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: .88rem; background: #fff; }

@@ -11,7 +11,7 @@ JOB_LABEL = "JOB WORK - OUTSIDE"
 HSN = "998898"
 EWAY_LIMIT = 50000
 HEAD = ("dc_date", "party", "address", "gstin", "state", "buyer_order_no", "buyer_order_date", "vehicle_no",
-        "terms_delivery", "mode_payment", "reference", "other_ref", "dispatch_doc", "dispatched_through",
+        "terms_delivery", "currency", "mode_payment", "reference", "other_ref", "dispatch_doc", "dispatched_through",
         "destination", "lr_no", "pieces", "packages", "total_nos", "total_kgs", "job_label", "eway_no", "note")
 STATE_CODES = {"Tamil Nadu": "33", "Karnataka": "29", "Kerala": "32", "Andhra Pradesh": "37", "Telangana": "36",
                "Puducherry": "34", "Maharashtra": "27", "Madhya Pradesh": "23", "Gujarat": "24", "Delhi": "07"}
@@ -173,6 +173,7 @@ def _prepare(b):
     d["party"] = re.sub(r"\s+", " ", d["party"])
     d["vehicle_no"] = d["vehicle_no"].upper().replace(" ", "")
     d["job_label"] = d["job_label"] or JOB_LABEL
+    d["currency"] = "USD" if d["currency"].upper() in ("USD", "$") else "INR"
     d["lines"] = _clean_lines(b.get("lines"))
     d["qty"] = round(sum(ln["qty"] or 0 for ln in d["lines"]), 3)
     d["amount"] = round(sum(ln["amount"] or 0 for ln in d["lines"]), 2)
@@ -336,6 +337,27 @@ def words(amount):
     return s + " Only"
 
 
+def words_usd(amount):
+    """1540 -> 'US DOLLARS One Thousand Five Hundred Forty Only' (international grouping, as Tally prints dollars)."""
+    dollars = int(round(amount or 0, 2))
+    cents = int(round((amount or 0) * 100)) % 100
+    parts, n = [], dollars
+    for size, name in ((1000000000, "Billion"), (1000000, "Million"), (1000, "Thousand")):
+        q, n = divmod(n, size)
+        if q:
+            parts.append(f"{_w3(q)} {name}")
+    if n or not parts:
+        parts.append(_w3(n) or "Zero")
+    s = "US DOLLARS " + " ".join(parts)
+    if cents:
+        s += f" and {_w2(cents)} Cents"
+    return s + " Only"
+
+
+def _usd(v):
+    return "" if v is None else ("-" if v < 0 else "") + f"$ {abs(v):,.2f}"
+
+
 def _dt(iso):
     try:
         d = date.fromisoformat(str(iso)[:10])
@@ -363,27 +385,29 @@ def _qty(v, unit):
     return f"{_money(v) if dec == 2 else f'{v:,.4f}'} {unit}".strip()
 
 
-def print_html(d, preview=False, mode=""):
+def print_html(d, preview=False, mode=""):  # noqa: C901
     """The Delivery Note as Tally prints it (DC 1717): one A4 page, ready for the browser's Print / Save as PDF."""
     e = lambda s: html.escape(str(s or ""))  # noqa: E731
+    usd = (d.get("currency") or "INR") == "USD"
+    m = _usd if usd else _money
     br = lambda s: "<br>".join(e(x) for x in str(s or "").split("\n"))  # noqa: E731
-    state = d.get("state") or "Tamil Nadu"
+    state = (d.get("state") or "").strip()   # blank for a party outside India: no State line
     code = STATE_CODES.get(state, "")
     gst_row = f'<tr><td class="k">GSTIN/UIN</td><td>: {e(d["gstin"])}</td></tr>' if d.get("gstin") else ""
     party_block = (f'<b>{e(d["party"])}</b><br>{br(d["address"])}<table class="kv">{gst_row}'
-                   f'<tr><td class="k">State Name</td><td>: {e(state)}{", Code : " + code if code else ""}</td></tr></table>')
+                   + (f'<tr><td class="k">State Name</td><td>: {e(state)}{", Code : " + code if code else ""}</td></tr>' if state else '') + '</table>')
     units = {ln["unit"] for ln in d["lines"]}
     unit = units.pop() if len(units) == 1 else ""
     item_rows = []
     for i, ln in enumerate(d["lines"], 1):
         item_rows.append(f"""<tr class="it"><td class="c">{i}</td><td><b>{e(ln['item'])}</b>{
             f'<div class="ds">{br(ln["descr"])}</div>' if ln.get('descr') else ''}</td><td>{e(ln.get('hsn') or HSN)}</td>
-            <td class="r"><b>{_qty(ln['qty'], ln['unit'])}</b></td><td class="r">{_money(ln['rate'])}</td>
-            <td>{e(ln['unit'])}</td><td class="r"><b>{_money(ln['amount'])}</b></td></tr>""")
+            <td class="r"><b>{_qty(ln['qty'], ln['unit'])}</b></td><td class="r">{m(ln['rate'])}</td>
+            <td>{e(ln['unit'])}</td><td class="r"><b>{m(ln['amount'])}</b></td></tr>""")
     hsns = {}
     for ln in d["lines"]:
         hsns[ln.get("hsn") or HSN] = hsns.get(ln.get("hsn") or HSN, 0) + (ln["amount"] or 0)
-    hsn_rows = "".join(f'<tr><td style="padding:1px 4px">{e(h)}</td><td class="r">{_money(v)}</td></tr>' for h, v in hsns.items())
+    hsn_rows = "".join(f'<tr><td style="padding:1px 4px">{e(h)}</td><td class="r">{m(v)}</td></tr>' for h, v in hsns.items())
     tod = br(d.get("terms_delivery"))
     cancelled = d.get("status") == "cancelled"
     label = e(d.get("job_label") or JOB_LABEL)
@@ -486,14 +510,14 @@ body.pdfmode .bar:not(.making) {{ display: none; }}
 {counts}
 <tr class="fill"><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
 <tr class="tot"><td></td><td class="r" style="font-weight:normal">Total</td><td></td><td class="r">{_qty(d['qty'], unit) if unit else ''}</td>
-<td></td><td></td><td class="r" style="font-size:13px">{_money(d['amount'])} &#8377;</td></tr></tbody></table>
+<td></td><td></td><td class="r" style="font-size:13px">{m(d['amount']) if usd else _money(d['amount']) + ' &#8377;'}</td></tr></tbody></table>
 <table class="box grid" style="border-top:0">
 <tr><td colspan="2"><span class="lbl">Amount Chargeable (in words)</span><span style="float:right" class="small"><i>E. &amp; O.E</i></span>
-<div class="v">{e(words(d['amount']))}</div></td></tr>
+<div class="v">{e(words_usd(d['amount']) if usd else words(d['amount']))}</div></td></tr>
 <tr><td colspan="2" style="padding:0"><table><tr><td class="c lbl" style="border-bottom:1px solid #000">HSN/SAC</td>
 <td class="r lbl" style="width:16%;border-left:1px solid #000;border-bottom:1px solid #000">Taxable<br>Value</td></tr>
 {hsn_rows.replace('<td class="r">', '<td class="r" style="border-left:1px solid #000">')}
-<tr><td class="r"><b>Total</b></td><td class="r" style="border-left:1px solid #000"><b>{_money(d['amount'])}</b></td></tr></table></td></tr>
+<tr><td class="r"><b>Total</b></td><td class="r" style="border-left:1px solid #000"><b>{m(d['amount'])}</b></td></tr></table></td></tr>
 <tr><td colspan="2" style="height:22mm"><span class="lbl">Tax Amount (in words) :</span> <b>NIL</b></td></tr>
 <tr><td style="width:52%;vertical-align:bottom"><table class="kv"><tr><td class="k">Company's PAN</td><td>: <b>AMCPP7725P</b></td></tr></table>
 Recd. in Good Condition</td><td class="sign"><img src="/dc/assets/dc-sign.png" alt="For Sri Durga Engineering Works - Authorised Signatory"></td></tr>

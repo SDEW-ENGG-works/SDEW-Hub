@@ -1,7 +1,7 @@
 // DC page: delivery challans made in the hub, printed like Tally's Delivery Note.
 const DC = { meta: null, list: null, cur: null, party: null, lines: [] };
 const FIELDS = ['dc_date', 'party', 'address', 'gstin', 'state', 'buyer_order_no', 'buyer_order_date', 'vehicle_no',
-    'terms_delivery', 'mode_payment', 'reference', 'other_ref', 'dispatch_doc', 'dispatched_through', 'destination',
+    'terms_delivery', 'currency', 'mode_payment', 'reference', 'other_ref', 'dispatch_doc', 'dispatched_through', 'destination',
     'lr_no', 'job_label', 'note'];
 // kept as they were on a DC being changed (no longer on the form)
 const KEEP = ['pieces', 'packages', 'total_nos', 'total_kgs', 'eway_no'];
@@ -27,6 +27,9 @@ function oneUnit(ls) {
     return us.length === 1 ? `${qty(ls.reduce((a, l) => a + (l.qty || 0), 0))} ${esc(us[0])}` : '';
 }
 
+// money in the DC's currency: ₹1,53,350.00 or $ 1,540.00
+const money = (n, cur) => cur === 'USD' ? '$ ' + (parseFloat(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : rupees(n);
+const curNow = () => $('f-currency').value || 'INR';
 const H = { range: 'all', status: 'live' };
 const isoDay = d => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 function rangeDates(r) {
@@ -57,17 +60,19 @@ function renderList() {
     const hub = DC.list.hub.filter(d => inDates(d.dc_date) && (H.status === 'any' || (H.status === 'live') === (d.status !== 'cancelled')));
     const live = DC.list.hub.filter(d => d.status !== 'cancelled');
     $('hist-n').textContent = live.length;
-    const amt = hub.filter(d => d.status !== 'cancelled').reduce((a, d) => a + (d.amount || 0), 0);
+    const shown = hub.filter(d => d.status !== 'cancelled');
+    const amt = shown.filter(d => d.currency !== 'USD').reduce((a, d) => a + (d.amount || 0), 0);
+    const usdAmt = shown.filter(d => d.currency === 'USD').reduce((a, d) => a + (d.amount || 0), 0);
     $('dc-stats').innerHTML = [
         ['Next DC number', s.next_no],
         ['DCs shown', hub.length],
-        ['Value shown', rupees(amt)],
+        ['Value shown', rupees(amt) + (usdAmt ? ' + ' + money(usdAmt, 'USD') : '')],
         ['Last DC in Tally', s.last_tally_no || '-']].map(([k, v]) => `<div class="dc-stat"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
     const items = ls => ls.map(l => `<div>${esc(l.item)} <b>${qty(l.qty)} ${esc(l.unit || '')}</b>${l.rate != null ? ` <span class="hint">@ ${l.rate}</span>` : ''}</div>`).join('');
     $('hub-table').innerHTML = `<thead><tr><th>DC No</th><th>Date</th><th>Party</th><th>Vehicle</th><th>Items</th><th class="r">Qty</th><th class="r">Amount</th>
         <th>Made by</th><th></th></tr></thead><tbody>` + (hub.map(d => `<tr class="click ${d.status === 'cancelled' ? 'cx' : ''}" onclick="openDc(${d.id})">
         <td><b>${d.dc_no}</b></td><td style="white-space:nowrap">${dmy(d.dc_date)}</td><td>${esc(d.party)}</td><td>${esc(d.vehicle_no || '')}</td>
-        <td class="dc-items">${items(d.lines)}</td><td class="r">${oneUnit(d.lines)}</td><td class="r">${rupees(d.amount)}</td>
+        <td class="dc-items">${items(d.lines)}</td><td class="r">${oneUnit(d.lines)}</td><td class="r">${money(d.amount, d.currency)}</td>
         <td class="hint">${esc(d.created_by || '')}<div>${esc(when(d.created_at))}</div></td>
         <td class="dc-act" onclick="event.stopPropagation()">${d.status === 'cancelled'
             ? `<span class="dc-b cancelled" title="${esc(d.cancel_reason || '')}">Cancelled</span>`
@@ -89,6 +94,7 @@ function renderList() {
 // ---------------------------------------------------------------- form
 function fill(d) {
     FIELDS.forEach(k => { const el = $('f-' + k); if (el) el.value = d[k] ?? ''; });
+    if (!$('f-currency').value) $('f-currency').value = 'INR';
     DC.lines = (d.lines || []).map(l => ({ ...l }));
     if (!DC.lines.length) DC.lines.push(blank());
     renderLines();
@@ -103,7 +109,7 @@ async function newDc(prefill) {
     $('f-no').value = DC.meta.next_no + ' (given when saved)';
     ['btn-print', 'btn-cancel-dc', 'btn-delete-dc'].forEach(b => $(b).style.display = 'none');
     $('btn-save').style.display = ''; $('btn-save').textContent = 'Save DC'; $('btn-preview').style.display = '';
-    fill(Object.assign({ dc_date: DC.meta.today, state: 'Tamil Nadu', job_label: DC.meta.job_label }, prefill || {}));
+    fill(Object.assign({ dc_date: DC.meta.today, state: 'Tamil Nadu', job_label: DC.meta.job_label, currency: 'INR' }, prefill || {}));
     if (prefill && prefill.party) await partyPicked(true);
     switchView('form');
     history.replaceState(null, '', '#');
@@ -156,7 +162,7 @@ function renderLines() {
         <td><input class="num" value="${l.qty ?? ''}" inputmode="decimal" oninput="setLine(${i},'qty',this.value)"></td>
         <td><input value="${esc(l.unit || '')}" list="unit-list" oninput="this.value=this.value.toUpperCase()" onchange="setLine(${i},'unit',this.value)"></td>
         <td><input class="num" value="${l.rate ?? ''}" inputmode="decimal" oninput="setLine(${i},'rate',this.value)"></td>
-        <td class="amt" id="amt-${i}">${l.amount != null ? inr(l.amount) : ''}</td>
+        <td class="amt" id="amt-${i}">${l.amount != null ? money(l.amount, curNow()) : ''}</td>
         <td><button class="btn-icon" title="Remove" onclick="DC.lines.splice(${i},1);if(!DC.lines.length)DC.lines.push(blank());renderLines()">✕</button></td>
         </tr>`).join('')}</tbody><datalist id="unit-list">${units}</datalist>`;
     totals();
@@ -167,7 +173,7 @@ function setLine(i, k, v) {
     l[k] = v;
     const q = num(l.qty), r = num(l.rate);
     l.amount = q != null && r != null ? Math.round(q * r * 100) / 100 : null;
-    const td = $('amt-' + i); if (td) td.textContent = l.amount != null ? inr(l.amount) : '';
+    const td = $('amt-' + i); if (td) td.textContent = l.amount != null ? money(l.amount, curNow()) : '';
     totals();
 }
 
@@ -220,7 +226,7 @@ function totals() {
     const us = [...new Set(DC.lines.filter(l => l.item).map(l => l.unit))];
     const q = DC.lines.reduce((a, l) => a + (num(l.qty) || 0), 0);
     $('dc-total').innerHTML = `${us.length === 1 && us[0] ? `<span>Total quantity <b>${qty(q)} ${esc(us[0])}</b></span>` : ''}
-        <span>Total <b>${rupees(amt)}</b></span>`;
+        <span>Total <b>${money(amt, curNow())}</b></span>`;
     $('dc-warn').textContent = '';
 }
 
