@@ -31,7 +31,7 @@ PUBLIC_PREFIXES = ("/login.html", "/api/login", "/api/logout", "/api/auth", "/cs
 PAGES = [("today", "Today"), ("supp", "Supplementary Bill"), ("chep", "CHEP Transfer"), ("dqms", "DQMS Upload"),
          ("grin", "GRIN & Payments"), ("pay", "Payments"), ("find", "Find & trace"), ("drop", "Drop files"),
          ("items", "Follow-ups"), ("masters", "Masters"), ("pocheck", "PO Price Check"), ("drinv", "DR → Invoice"),
-         ("drs", "Pending DRs")]
+         ("drs", "Pending DRs"), ("dc", "DC (delivery challan)")]
 PAGE_KEYS = [k for k, _ in PAGES]
 HUB_VIEWS = ("today", "find", "drop", "items", "masters")
 ALL = "*"
@@ -218,7 +218,7 @@ def needs(path):
         return "masters"
     if p.startswith("/api/drinv/structure") or p.startswith("/api/drinv/dc"):
         return "admin"                       # DR -> Invoice > Admin: Read Tally structure
-    for m in ("supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs"):
+    for m in ("supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs", "dc"):
         if p.startswith(f"/api/{m}/") or p == f"/{m}" or p.startswith(f"/{m}/"):
             return m
     if p.startswith("/api/hub/"):
@@ -262,7 +262,7 @@ def home_for(who):
     if not who or who["access"] == ALL or who["access"]:
         return "/"                            # the home screen shows only their apps
     for k in who["access"]:
-        if k in ("supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs"):
+        if k in ("supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs", "dc"):
             return f"/{k}/"
         if k in HUB_VIEWS:
             return f"/#{k}"

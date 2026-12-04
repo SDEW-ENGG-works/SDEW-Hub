@@ -12,7 +12,7 @@ import re
 from . import config
 
 _TAG = re.compile(r'((?:href|src)="(/?(?:css|js|assets)/[^"?]+))(?:\?v=[^"]*)?"')
-PAGES = ("", "supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs", "admin")
+PAGES = ("", "supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs", "dc", "admin")
 
 
 def fingerprint(base, rel_path):

@@ -184,6 +184,17 @@ CREATE TABLE IF NOT EXISTS tally_dc_lines(
     vkey TEXT, seq INTEGER, item TEXT, part TEXT, qty REAL, unit TEXT, rate REAL, amount REAL, godown TEXT,
     order_no TEXT, PRIMARY KEY(vkey, seq));
 CREATE INDEX IF NOT EXISTS ix_tally_dc_lines_part ON tally_dc_lines(part);
+-- DCs made in the hub (DC page), numbered after the last Tally DC
+CREATE TABLE IF NOT EXISTS dc_notes(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, dc_no INTEGER UNIQUE, dc_date TEXT, party TEXT, address TEXT, gstin TEXT,
+    state TEXT, buyer_order_no TEXT, buyer_order_date TEXT, vehicle_no TEXT, terms_delivery TEXT, mode_payment TEXT,
+    reference TEXT, other_ref TEXT, dispatch_doc TEXT, dispatched_through TEXT, destination TEXT, lr_no TEXT,
+    pieces TEXT, packages TEXT, total_nos TEXT, total_kgs TEXT, job_label TEXT, eway_no TEXT, note TEXT,
+    lines TEXT, qty REAL, amount REAL, status TEXT DEFAULT 'saved', cancel_reason TEXT,
+    created_by TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT);
+CREATE INDEX IF NOT EXISTS ix_dc_notes_date ON dc_notes(dc_date);
+CREATE TABLE IF NOT EXISTS dc_parties(
+    name TEXT PRIMARY KEY, address TEXT, gstin TEXT, state TEXT, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS drinv_log(
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, user TEXT, action TEXT, detail TEXT, invoices TEXT, data TEXT);
 CREATE TABLE IF NOT EXISTS m_plants(
