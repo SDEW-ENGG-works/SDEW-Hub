@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="css/05-ratecard.css?v=a6e7e5b643">
     <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
     <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
-    <link rel="stylesheet" href="css/40-grin.css?v=96ff0a29a4">
+    <link rel="stylesheet" href="css/40-grin.css?v=84d42c11bf">
     <link rel="stylesheet" href="/css/hub.css?v=70974218c3">
     <script src="/js/hubbar.js?v=6e27b77384"></script>
 </head>
@@ -143,6 +143,11 @@
         </section>
         <!-- ============ REMINDERS ============ -->
         <section class="view-section" id="mails-view">
+            <div class="mail-mode" role="tablist">
+                <button type="button" class="mm-btn active" id="mm-buyers" onclick="mailMode('buyers')">Buyers <span>GRIN reminders</span></button>
+                <button type="button" class="mm-btn" id="mm-accounts" onclick="mailMode('accounts')">Accounts <span>TAFE outstanding</span></button>
+            </div>
+            <div id="mails-buyers">
             <div class="section-header">
                 <div>
                     <h2>GRIN reminders</h2>
@@ -169,6 +174,63 @@
                         <thead><tr><th>When</th><th>Status</th><th>Buyer</th><th>To</th><th>CC</th><th class="num">Invoices</th><th>Invoice numbers</th><th></th></tr></thead>
                         <tbody id="mail-history"></tbody>
                     </table>
+                </div>
+            </div>
+            </div>
+
+            <!-- Accounts: TAFE OUTSTANDING sheet + mail to TAFE's bill-passing team -->
+            <div id="mails-accounts" style="display:none">
+                <div class="section-header">
+                    <div>
+                        <h2>TAFE outstanding to Accounts</h2>
+                        <p class="section-desc">The TAFE OUTSTANDING Excel (every unpaid invoice, and the GRN DONE sheet) made from the hub's data, mailed to TAFE for bill passing.</p>
+                    </div>
+                    <div class="header-actions">
+                        <button class="btn btn-secondary" onclick="loadAccounts()">Refresh</button>
+                        <button class="btn btn-primary" id="btn-acc-send" onclick="accSend()">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                            Send mail
+                        </button>
+                    </div>
+                </div>
+                <div id="acc-banners"></div>
+                <div class="acc-stats" id="acc-stats"></div>
+                <div class="acc-grid">
+                    <div class="card">
+                        <div class="card-title">Mail</div>
+                        <div class="form-group"><label for="acc-to">To</label><input type="text" id="acc-to" oninput="accDirty()"></div>
+                        <div class="form-group"><label for="acc-cc">CC</label><textarea id="acc-cc" rows="2" oninput="accDirty()"></textarea></div>
+                        <div class="form-group"><label for="acc-subject">Subject</label><input type="text" id="acc-subject" oninput="accDirty()"></div>
+                        <div class="form-group"><label for="acc-body">Message</label><textarea id="acc-body" rows="4" oninput="accDirty()"></textarea></div>
+                        <div class="form-group"><label for="acc-sig">Signature</label><textarea id="acc-sig" rows="11" oninput="accDirty()"></textarea></div>
+                        <div class="form-group"><label>Sheets in the Excel</label>
+                            <div class="acc-sheets">
+                                <label><input type="checkbox" id="acc-sh-all" onchange="accDirty()"> OUTSTANDING <span class="dim">(all unpaid)</span></label>
+                                <label><input type="checkbox" id="acc-sh-grn" onchange="accDirty()"> GRN DONE <span class="dim">(GRINed, unpaid)</span></label>
+                            </div></div>
+                        <div class="btn-row">
+                            <button class="btn btn-outline" id="btn-acc-save" onclick="accSave()">Save</button>
+                            <button class="btn btn-outline" onclick="accReset()">Back to the standard mail</button>
+                        </div>
+                    </div>
+                    <div class="card acc-preview-card">
+                        <div class="card-title">What TAFE gets</div>
+                        <div class="acc-meta" id="acc-meta"></div>
+                        <div class="acc-preview" id="acc-preview"></div>
+                        <a class="acc-file" id="acc-file" href="#" download>
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="17"></line><line x1="16" y1="13" x2="8" y2="17"></line></svg>
+                            <span><b id="acc-file-name"></b><small>Download to check it</small></span>
+                        </a>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-title">Outstanding mails sent</div>
+                    <div class="table-wrapper">
+                        <table class="data-table">
+                            <thead><tr><th>When</th><th>Status</th><th>To</th><th>CC</th><th>Excel</th></tr></thead>
+                            <tbody id="acc-history"></tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </section>
@@ -391,10 +453,11 @@ MAIL_FROM=accounts@yourdomain.com</code>
     <script src="js/pages/dcn.js?v=0caff000d0"></script>
     <script src="js/pages/balance.js?v=d248a292d4"></script>
     <script src="js/pages/mails.js?v=6ff0368ee7"></script>
+    <script src="js/pages/accounts.js?v=05cfc58fd2"></script>
     <script src="js/pages/sources.js?v=d2098867b3"></script>
     <script src="js/pages/buyers.js?v=beff655b80"></script>
     <script src="js/pages/settings.js?v=1588b3234d"></script>
-    <script src="js/main.js?v=985d920230"></script>
+    <script src="js/main.js?v=36f2c5c3ce"></script>
 </body>
 
 </html>

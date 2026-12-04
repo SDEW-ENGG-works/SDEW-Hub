@@ -176,3 +176,35 @@ code.env { display: block; white-space: pre; background: var(--card-alt); border
 .bal-details { margin-top: 0.8rem; border-top: 1px solid var(--line); padding-top: 0.7rem; }
 @media (max-width: 1250px) { .bal-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .bal-cards { grid-template-columns: 1fr; } }
+
+/* ---------- Reminders: Buyers / Accounts switch ---------- */
+.mail-mode { display: inline-flex; gap: 4px; padding: 4px; background: #f1f5f9; border-radius: 10px; margin-bottom: 1rem; }
+.mm-btn { border: 0; background: transparent; padding: 0.5rem 1rem; border-radius: 7px; font: inherit; font-weight: 600; color: #475569; cursor: pointer; }
+.mm-btn span { font-weight: 400; color: #94a3b8; margin-left: 4px; font-size: 0.85em; }
+.mm-btn.active { background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
+.mm-btn.active span { color: #64748b; }
+
+/* ---------- Accounts: TAFE outstanding mail ---------- */
+.acc-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; margin-bottom: 1rem; }
+.acc-stat { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 0.8rem 1rem; display: flex; flex-direction: column; gap: 2px; }
+.acc-stat small { text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.04em; color: #64748b; font-weight: 600; }
+.acc-stat b { font-size: 1.35rem; color: #0f172a; }
+.acc-stat span { font-size: 0.8rem; color: #64748b; }
+.acc-stat.grn { border-color: #86efac; background: #f0fdf4; }
+.acc-stat.grn b { color: #15803d; }
+.acc-stat.dim b { color: #475569; }
+.acc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.acc-grid .form-group { margin-bottom: 0.7rem; }
+.acc-grid textarea { width: 100%; resize: vertical; font: inherit; }
+.acc-sheets { display: flex; gap: 1.2rem; flex-wrap: wrap; }
+.acc-sheets label { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; text-transform: none; letter-spacing: 0; }
+.acc-meta { font-size: 0.82rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.6rem; margin-bottom: 0.8rem; display: grid; gap: 3px; word-break: break-word; }
+.acc-meta span { display: inline-block; width: 60px; color: #64748b; }
+.acc-meta em.bad { color: #dc2626; }
+.acc-preview { border: 1px solid #e2e8f0; border-radius: 8px; padding: 1rem; background: #fff; min-height: 220px; }
+.acc-file { display: flex; align-items: center; gap: 10px; margin-top: 0.8rem; padding: 0.6rem 0.8rem; border: 1px solid #bbf7d0;
+    background: #f0fdf4; border-radius: 8px; color: #166534; text-decoration: none; }
+.acc-file span { display: flex; flex-direction: column; }
+.acc-file small { color: #15803d; font-size: 0.75rem; }
+.acc-file:hover { border-color: #16a34a; }
+@media (max-width: 900px) { .acc-grid, .acc-stats { grid-template-columns: 1fr; } }

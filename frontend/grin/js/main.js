@@ -17,7 +17,7 @@ function switchView(name) {
     if (name === 'status') loadStatus();
     else if (name === 'monthly') loadMonthly();
     else if (name === 'dcn') loadDcn();
-    else if (name === 'mails') loadMails();
+    else if (name === 'mails') { if (mailModeNow() === 'accounts') loadAccounts(); else loadMails(); }
     else if (name === 'sources') loadSources();
     else if (name === 'buyers') loadBuyers();
     else if (name === 'settings') loadSettingsPage();
