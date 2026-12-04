@@ -48,3 +48,11 @@ tr.cx td { color: #94a3b8; text-decoration: line-through; }
 .item-sug .none { color: #64748b; cursor: default; }
 .lbl-note { font-weight: 400; font-size: .72rem; color: #94a3b8; }
 .dc-lines .descr { margin-top: .15rem; }
+.dc-filter { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; margin-bottom: .9rem; }
+.dc-chips { display: flex; gap: .3rem; flex-wrap: wrap; }
+.dc-chip { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: .28rem .75rem; font: inherit; font-size: .8rem; cursor: pointer; color: #334155; }
+.dc-chip.on { background: #7c3aed; border-color: #7c3aed; color: #fff; }
+.dc-d { font-size: .8rem; color: #64748b; display: flex; align-items: center; gap: .35rem; }
+.dc-d input { padding: .3rem .45rem; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: .82rem; }
+.dc-act { white-space: nowrap; }
+.dc-items div { line-height: 1.45; }

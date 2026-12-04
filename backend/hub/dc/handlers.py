@@ -10,7 +10,7 @@
   GET  /api/dc/notes/<id>       one DC
   PUT  /api/dc/notes/<id>       change a DC
   POST /api/dc/notes/<id>/cancel
-  GET  /api/dc/notes/<id>/print the Delivery Note page to print
+  GET  /api/dc/notes/<id>/print the Delivery Note page; ?mode=pdf shows it as a PDF, ?mode=print opens the print box
 """
 from . import Response, route, service
 from ..http import ApiError
@@ -68,7 +68,8 @@ def cancel(req):
 @route("GET", r"/api/notes/(?P<id>\d+)/print")
 def print_page(req):
     d = _err(service.get, int(req.params["id"]))
-    return Response(service.print_html(d).encode("utf-8"), content_type="text/html; charset=utf-8")
+    mode = req.arg("mode") if req.arg("mode") in ("pdf", "print") else ""
+    return Response(service.print_html(d, mode=mode).encode("utf-8"), content_type="text/html; charset=utf-8")
 
 
 @route("POST", r"/api/preview")

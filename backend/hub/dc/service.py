@@ -164,8 +164,6 @@ def check(d):
 
 def warnings(d):
     w = []
-    if not (d.get("vehicle_no") or "").strip():
-        w.append("No vehicle number")
     return w
 
 
@@ -234,14 +232,14 @@ def delete(dc_id):
     return dict(deleted=d["dc_no"])
 
 
-def preview(b, dc_id=None):
+def preview(b, dc_id=None):  # noqa: C901
     """The printed DC from the form as it is now, before (or without) saving."""
     d = _prepare(b)
     if not d["lines"]:
         raise ValueError("Add at least one item to preview")
     old = one("SELECT dc_no, status FROM dc_notes WHERE id=?", (dc_id,)) if dc_id else None
     d.update(dc_no=old["dc_no"] if old else next_no(), status=(old or {}).get("status") or "saved")
-    return print_html(d, preview=True)
+    return print_html(d, preview=True, mode="pdf")
 
 
 def cancel(dc_id, reason=""):
@@ -365,7 +363,7 @@ def _qty(v, unit):
     return f"{_money(v) if dec == 2 else f'{v:,.4f}'} {unit}".strip()
 
 
-def print_html(d, preview=False):
+def print_html(d, preview=False, mode=""):
     """The Delivery Note as Tally prints it (DC 1717): one A4 page, ready for the browser's Print / Save as PDF."""
     e = lambda s: html.escape(str(s or ""))  # noqa: E731
     br = lambda s: "<br>".join(e(x) for x in str(s or "").split("\n"))  # noqa: E731
@@ -393,9 +391,27 @@ def print_html(d, preview=False):
                                       ("Total Kgs", "total_kgs")) if str(d.get(f) or "").strip()]
     counts = (f'<tr><td></td><td class="small" style="padding-top:18px">'
               f'{"<br>".join(f"{k} : {e(v)}" for k, v in cnt)}</td><td></td><td></td><td></td><td></td><td></td></tr>') if cnt else ""
+    name = f"DC {d['dc_no']} - {d['party']}"
     bar = ('<div class="bar pv">PREVIEW - not saved yet. Close this tab and press Save DC to keep it.</div>' if preview else
-           '<div class="bar"><button onclick="window.print()">Print / Save as PDF</button></div>')
-    return f"""<!doctype html><html><head><meta charset="utf-8"><title>DC {d['dc_no']} - {e(d['party'])}</title>
+           '<div class="bar"><button onclick="window.print()">Print</button></div>')
+    # mode "pdf": the page turns itself into a PDF and shows it (Preview); "print": opens the print box (Print)
+    script = ""
+    if mode == "pdf":
+        bar = '<div class="bar making" id="making">Making the PDF...</div>' + (bar if preview else "")
+        script = f"""<script src="/dc/js/vendor/html2pdf.bundle.min.js"></script><script>
+window.addEventListener('load', function () {{
+  var pg = document.querySelector('.page');
+  document.body.classList.add('pdfmode');
+  html2pdf().set({{ margin: [8, 8, 8, 8], filename: {json.dumps(name + '.pdf')}, image: {{ type: 'jpeg', quality: 0.96 }},
+      html2canvas: {{ scale: 2, useCORS: true, backgroundColor: '#ffffff' }}, jsPDF: {{ unit: 'mm', format: 'a4', orientation: 'portrait' }},
+      pagebreak: {{ mode: ['avoid-all'] }} }})
+    .from(pg).outputPdf('bloburl').then(function (u) {{ location.replace(u); }})
+    .catch(function (e) {{ document.body.classList.remove('pdfmode'); document.getElementById('making').textContent = 'Could not make the PDF: ' + e; }});
+}});</script>"""
+    elif mode == "print":
+        script = """<script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 250); });
+window.addEventListener('afterprint', function () { setTimeout(function () { window.close(); }, 300); });</script>"""
+    return f"""<!doctype html><html><head><meta charset="utf-8"><title>{e(name)}</title>
 <style>
 @page {{ size: A4; margin: 10mm; }}
 * {{ box-sizing: border-box; }}
@@ -429,6 +445,9 @@ table {{ border-collapse: collapse; width: 100%; }}
 .cancel {{ position: absolute; top: 45%; left: 0; right: 0; text-align: center; font-size: 64px; color: rgba(220,38,38,.35);
           transform: rotate(-24deg); font-weight: bold; pointer-events: none; }}
 .bar {{ text-align: center; margin: 10px; font-family: Arial; }}
+body.pdfmode .page {{ margin: 0 auto; padding: 0; width: 194mm; min-height: 0; }}
+body.pdfmode .bar:not(.making) {{ display: none; }}
+.bar.making {{ color: #334155; font-weight: bold; }}
 .bar.pv {{ background: #fef3c7; color: #92400e; padding: 8px; border-radius: 6px; max-width: 190mm; margin: 10px auto; font-weight: bold; }}
 .bar button {{ font-size: 14px; padding: 8px 18px; border-radius: 6px; border: 1px solid #1e3a5f; background: #1e3a5f; color: #fff; cursor: pointer; }}
 @media print {{ body {{ background: #fff; }} .page {{ margin: 0; padding: 0; width: auto; min-height: 0; }} .bar {{ display: none; }} }}
@@ -480,4 +499,4 @@ table {{ border-collapse: collapse; width: 100%; }}
 Recd. in Good Condition</td><td class="sign"><img src="/dc/assets/dc-sign.png" alt="For Sri Durga Engineering Works - Authorised Signatory"></td></tr>
 </table>
 <div class="foot">This is a Computer Generated Document</div>
-</div></body></html>"""
+</div>{script}</body></html>"""

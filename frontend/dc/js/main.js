@@ -12,7 +12,7 @@ function switchView(v) {
     document.querySelectorAll('.view-section').forEach(s => s.classList.toggle('active', s.id === v + '-view'));
     $('nav-list-btn').classList.toggle('active', v === 'list');
     $('nav-form-btn').classList.toggle('active', v === 'form');
-    if (v === 'list') { history.replaceState(null, '', '#'); loadList(); }
+    if (v === 'list') { history.replaceState(null, '', '#list'); loadList(); }
 }
 
 async function loadMeta() {
@@ -27,31 +27,63 @@ function oneUnit(ls) {
     return us.length === 1 ? `${qty(ls.reduce((a, l) => a + (l.qty || 0), 0))} ${esc(us[0])}` : '';
 }
 
+const H = { range: 'all', status: 'live' };
+const isoDay = d => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+function rangeDates(r) {
+    const t = new Date(), today = isoDay(t);
+    if (r === 'today') return [today, today];
+    if (r === 'week') { const m = new Date(t); m.setDate(t.getDate() - ((t.getDay() + 6) % 7)); return [isoDay(m), today]; }
+    if (r === 'month') return [today.slice(0, 8) + '01', today];
+    if (r === 'last') { const f = new Date(t.getFullYear(), t.getMonth() - 1, 1), l = new Date(t.getFullYear(), t.getMonth(), 0); return [isoDay(f), isoDay(l)]; }
+    return ['', ''];
+}
+
 async function loadList() {
     try { DC.list = await api('/api/dc/list?q=' + encodeURIComponent($('dc-q').value.trim())); }
     catch (e) { return showToast(e.message, 'danger'); }
+    renderList();
+}
+
+function renderList() {
+    if (!DC.list) return;
     const s = DC.list.summary;
+    if (H.range !== 'custom') { const [f, t] = rangeDates(H.range); $('dc-from').value = f; $('dc-to').value = t; }
+    const from = $('dc-from').value, to = $('dc-to').value;
+    const chip = (grp, k, label) => `<button class="dc-chip ${H[grp] === k ? 'on' : ''}" onclick="H.${grp}='${k}';renderList()">${label}</button>`;
+    $('dc-range').innerHTML = [['all', 'All'], ['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['last', 'Last month']]
+        .map(([k, l]) => chip('range', k, l)).join('');
+    $('dc-status').innerHTML = [['live', 'Saved'], ['cancelled', 'Cancelled'], ['any', 'Both']].map(([k, l]) => chip('status', k, l)).join('');
+    const inDates = d => (!from || d >= from) && (!to || d <= to);
+    const hub = DC.list.hub.filter(d => inDates(d.dc_date) && (H.status === 'any' || (H.status === 'live') === (d.status !== 'cancelled')));
+    const live = DC.list.hub.filter(d => d.status !== 'cancelled');
+    $('hist-n').textContent = live.length;
+    const amt = hub.filter(d => d.status !== 'cancelled').reduce((a, d) => a + (d.amount || 0), 0);
     $('dc-stats').innerHTML = [
         ['Next DC number', s.next_no],
-        ['Last DC in Tally', s.last_tally_no || '-'],
-        ['Made in the hub', s.hub.n || 0],
-        ['Pulled from Tally', s.tally.n || 0]].map(([k, v]) => `<div class="dc-stat"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
-    $('tally-when').textContent = s.tally.pulled ? 'Pulled ' + when(s.tally.pulled) : '';
-    const items = ls => ls.map(l => `${esc(l.item)} <b>${qty(l.qty)} ${esc(l.unit || '')}</b>`).join(' · ');
-    const head = `<thead><tr><th>DC No</th><th>Date</th><th>Party</th><th>Items</th><th class="r">Qty</th><th class="r">Amount</th><th></th></tr></thead>`;
-    $('hub-table').innerHTML = head + '<tbody>' + (DC.list.hub.map(d => `<tr class="click ${d.status === 'cancelled' ? 'cx' : ''}" onclick="openDc(${d.id})">
-        <td><b>${d.dc_no}</b></td><td>${dmy(d.dc_date)}</td><td>${esc(d.party)}${d.vehicle_no ? `<div class="hint">${esc(d.vehicle_no)}</div>` : ''}</td>
+        ['DCs shown', hub.length],
+        ['Value shown', rupees(amt)],
+        ['Last DC in Tally', s.last_tally_no || '-']].map(([k, v]) => `<div class="dc-stat"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
+    const items = ls => ls.map(l => `<div>${esc(l.item)} <b>${qty(l.qty)} ${esc(l.unit || '')}</b>${l.rate != null ? ` <span class="hint">@ ${l.rate}</span>` : ''}</div>`).join('');
+    $('hub-table').innerHTML = `<thead><tr><th>DC No</th><th>Date</th><th>Party</th><th>Vehicle</th><th>Items</th><th class="r">Qty</th><th class="r">Amount</th>
+        <th>Made by</th><th></th></tr></thead><tbody>` + (hub.map(d => `<tr class="click ${d.status === 'cancelled' ? 'cx' : ''}" onclick="openDc(${d.id})">
+        <td><b>${d.dc_no}</b></td><td style="white-space:nowrap">${dmy(d.dc_date)}</td><td>${esc(d.party)}</td><td>${esc(d.vehicle_no || '')}</td>
         <td class="dc-items">${items(d.lines)}</td><td class="r">${oneUnit(d.lines)}</td><td class="r">${rupees(d.amount)}</td>
-        <td><span class="dc-b ${d.status}">${d.status === 'cancelled' ? 'Cancelled' : 'Saved'}</span>
-            ${d.status !== 'cancelled' ? `<button class="btn btn-sm btn-outline" onclick="event.stopPropagation();printDc(${d.id})">Print</button>` : ''}
-            <button class="btn btn-sm btn-outline" onclick="event.stopPropagation();openDc(${d.id}).then(deleteDc)">Delete</button>
-            ${d.warnings.length ? `<div class="hint" style="color:#b45309">${esc(d.warnings[0])}</div>` : ''}</td></tr>`).join('')
-        || '<tr><td colspan="7" class="muted-cell">No DC made in the hub yet - press + New DC.</td></tr>') + '</tbody>';
-    $('tally-table').innerHTML = head + '<tbody>' + (DC.list.tally.map(d => `<tr class="${d.cancelled ? 'cx' : ''}">
+        <td class="hint">${esc(d.created_by || '')}<div>${esc(when(d.created_at))}</div></td>
+        <td class="dc-act" onclick="event.stopPropagation()">${d.status === 'cancelled'
+            ? `<span class="dc-b cancelled" title="${esc(d.cancel_reason || '')}">Cancelled</span>`
+            : `<button class="btn btn-sm btn-outline" onclick="previewDc(${d.id})">Preview</button>
+               <button class="btn btn-sm btn-outline" onclick="printDc(${d.id})">Print</button>`}
+            <button class="btn btn-sm btn-danger-text" onclick="openDc(${d.id}).then(deleteDc)">Delete</button></td></tr>`).join('')
+        || `<tr><td colspan="9" class="muted-cell">${DC.list.hub.length ? 'No DC in these dates.' : 'No DC made in the hub yet - make one on New DC.'}</td></tr>`) + '</tbody>';
+    $('hub-foot').textContent = hub.length ? `${hub.length} DC${hub.length > 1 ? 's' : ''}${from || to ? ` from ${from ? dmy(from) : 'the start'} to ${to ? dmy(to) : 'today'}` : ''}` : '';
+    $('tally-when').textContent = s.tally.pulled ? 'Pulled ' + when(s.tally.pulled) : '';
+    const tally = DC.list.tally.filter(d => inDates(d.vdate));
+    $('tally-table').innerHTML = `<thead><tr><th>DC No</th><th>Date</th><th>Party</th><th>Items</th><th class="r">Qty</th><th class="r">Amount</th><th></th></tr></thead><tbody>`
+        + (tally.map(d => `<tr class="${d.cancelled ? 'cx' : ''}">
         <td><b>${esc(d.vno)}</b></td><td>${dmy(d.vdate)}</td><td>${esc(d.party)}</td><td class="dc-items">${items(d.lines)}</td>
         <td class="r">${oneUnit(d.lines)}</td><td class="r">${rupees(d.amount)}</td>
         <td><button class="btn btn-sm btn-outline" title="Make a new DC with the same party and items" onclick="copyTally('${esc(d.vkey)}')">Copy to new</button></td></tr>`).join('')
-        || '<tr><td colspan="7" class="muted-cell">No Tally DCs pulled yet.</td></tr>') + '</tbody>';
+        || '<tr><td colspan="7" class="muted-cell">No Tally DC in these dates.</td></tr>') + '</tbody>';
 }
 
 // ---------------------------------------------------------------- form
@@ -74,7 +106,7 @@ async function newDc(prefill) {
     fill(Object.assign({ dc_date: DC.meta.today, state: 'Tamil Nadu', job_label: DC.meta.job_label }, prefill || {}));
     if (prefill && prefill.party) await partyPicked(true);
     switchView('form');
-    history.replaceState(null, '', '#new');
+    history.replaceState(null, '', '#');
 }
 
 async function openDc(id) {
@@ -213,12 +245,15 @@ async function saveDc() {
     await openDc(d.id);
 }
 
+// Print: opens the DC and the print box straight away (the tab closes after printing)
 function printDc(id) {
     id = id || (DC.cur && DC.cur.id);
-    if (id) window.open('/api/dc/notes/' + id + '/print', '_blank');
+    if (id) window.open(`/api/dc/notes/${id}/print?mode=print`, '_blank');
 }
 
-async function previewDc() {
+// Preview: the DC as a PDF in a new tab (a saved DC, or the form as it is before saving)
+async function previewDc(id) {
+    if (id) return void window.open(`/api/dc/notes/${id}/print?mode=pdf`, '_blank');
     const btn = $('btn-preview'), w = window.open('', '_blank');
     setBusy(btn, true, 'Preview...');
     try {
@@ -262,6 +297,7 @@ function copyTally(vkey) {
     try { await loadMeta(); } catch (e) { showToast(e.message, 'danger'); }
     const h = location.hash;
     if (h.startsWith('#dc=')) openDc(+h.slice(4));
-    else if (h === '#new' || h === '#form') newDc();
-    else loadList();
+    else if (h === '#list') { switchView('list'); }
+    else newDc();
+    if (h !== '#list') api('/api/dc/list').then(d => { DC.list = DC.list || d; $('hist-n').textContent = d.hub.filter(x => x.status !== 'cancelled').length; }).catch(() => {});
 })();
