@@ -425,12 +425,14 @@ def print_html(d, preview=False, mode=""):  # noqa: C901
         script = f"""<script src="/dc/js/vendor/html2pdf.bundle.min.js"></script><script>
 window.addEventListener('load', function () {{
   var pg = document.querySelector('.page');
-  document.body.classList.add('pdfmode');
+  // no scrollbar while the page is drawn: on Windows it takes ~17px and html2canvas then cuts the right side
+  document.documentElement.classList.add('pdfmode'); document.body.classList.add('pdfmode');
+  window.scrollTo(0, 0);
   html2pdf().set({{ margin: [8, 8, 8, 8], filename: {json.dumps(name + '.pdf')}, image: {{ type: 'jpeg', quality: 0.96 }},
-      html2canvas: {{ scale: 2, useCORS: true, backgroundColor: '#ffffff' }}, jsPDF: {{ unit: 'mm', format: 'a4', orientation: 'portrait' }},
+      html2canvas: {{ scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 }}, jsPDF: {{ unit: 'mm', format: 'a4', orientation: 'portrait' }},
       pagebreak: {{ mode: ['avoid-all'] }} }})
     .from(pg).outputPdf('bloburl').then(function (u) {{ location.replace(u); }})
-    .catch(function (e) {{ document.body.classList.remove('pdfmode'); document.getElementById('making').textContent = 'Could not make the PDF: ' + e; }});
+    .catch(function (e) {{ document.body.classList.remove('pdfmode'); document.documentElement.classList.remove('pdfmode'); document.getElementById('making').textContent = 'Could not make the PDF: ' + e; }});
 }});</script>"""
     elif mode == "print":
         script = """<script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 250); });
@@ -469,7 +471,9 @@ table {{ border-collapse: collapse; width: 100%; }}
 .cancel {{ position: absolute; top: 45%; left: 0; right: 0; text-align: center; font-size: 64px; color: rgba(220,38,38,.35);
           transform: rotate(-24deg); font-weight: bold; pointer-events: none; }}
 .bar {{ text-align: center; margin: 10px; font-family: Arial; }}
-body.pdfmode .page {{ margin: 0 auto; padding: 0; width: 194mm; min-height: 0; }}
+html.pdfmode, html.pdfmode body {{ overflow: hidden; }}
+body.pdfmode {{ margin: 0; background: #fff; }}
+body.pdfmode .page {{ margin: 0; padding: 0; width: 194mm; min-height: 0; }}
 body.pdfmode .bar:not(.making) {{ display: none; }}
 .bar.making {{ color: #334155; font-weight: bold; }}
 .bar.pv {{ background: #fef3c7; color: #92400e; padding: 8px; border-radius: 6px; max-width: 190mm; margin: 10px auto; font-weight: bold; }}
