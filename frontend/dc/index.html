@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
     <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
     <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
-    <link rel="stylesheet" href="css/40-dc.css?v=b9d8bb50e1">
+    <link rel="stylesheet" href="css/40-dc.css?v=8c1390ba0a">
     <link rel="stylesheet" href="/css/hub.css?v=70974218c3">
     <script src="/js/hubbar.js?v=f0d5405a43"></script>
 </head>
@@ -83,8 +83,8 @@
                     <div class="form-grid-4">
                         <div class="form-group"><label>Delivery Note No.</label><input id="f-no" readonly class="proc-code-readonly"></div>
                         <div class="form-group"><label>Dated <span class="required">*</span></label><input id="f-dc_date" type="date"></div>
-                        <div class="form-group" style="grid-column: span 2"><label>Party (Consignee and Buyer) <span class="required">*</span></label>
-                            <input id="f-party" list="party-list" placeholder="Type to pick: Trident Coatings, S.M. Enterprises ..." onchange="partyPicked()">
+                        <div class="form-group" style="grid-column: span 2"><label>Party (Consignee and Buyer) <span class="required">*</span> <span class="lbl-note">type a few letters to pick</span></label>
+                            <input id="f-party" list="party-list" onchange="partyPicked()">
                             <datalist id="party-list"></datalist></div>
                     </div>
                     <div class="form-grid-4">
@@ -100,12 +100,12 @@
                     <div class="form-grid-4">
                         <div class="form-group"><label>Buyer's Order No.</label><input id="f-buyer_order_no"></div>
                         <div class="form-group"><label>Order dated</label><input id="f-buyer_order_date" type="date"></div>
-                        <div class="form-group" style="grid-column: span 2"><label>Motor Vehicle No.</label><input id="f-vehicle_no" placeholder="TN03K0835" oninput="this.value=this.value.toUpperCase()"></div>
+                        <div class="form-group" style="grid-column: span 2"><label>Motor Vehicle No.</label><input id="f-vehicle_no" oninput="this.value=this.value.toUpperCase()"></div>
                     </div>
                     <div class="form-grid-2">
                         <div class="form-group"><label>Terms of Delivery (raw material supplier / their invoice no / date)</label>
-                            <textarea id="f-terms_delivery" rows="3" placeholder="SATYANARAYANA STEELS&#10;SSS/26-27/267&#10;3-Dec-26"></textarea></div>
-                        <div class="form-group"><label>Label under the items</label><input id="f-job_label" placeholder="JOB WORK - OUTSIDE">
+                            <textarea id="f-terms_delivery" rows="3"></textarea></div>
+                        <div class="form-group"><label>Label under the items</label><input id="f-job_label">
                             <details class="dc-more"><summary>More fields (reference, dispatch, LR ...)</summary>
                                 <div class="form-grid-2">
                                     <div class="form-group"><label>Mode/Terms of Payment</label><input id="f-mode_payment"></div>
@@ -148,7 +148,7 @@
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
-    <script src="js/main.js?v=0905fa2c51"></script>
+    <script src="js/main.js?v=f7242c4bb0"></script>
 </body>
 
 </html>

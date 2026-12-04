@@ -117,8 +117,9 @@ function renderLines() {
         <th style="width:11%">Quantity</th><th style="width:8%">Unit</th><th style="width:10%">Rate</th><th style="width:12%" class="r">Amount</th><th style="width:3%"></th></tr></thead>
         <tbody>${DC.lines.map((l, i) => `<tr>
         <td>${i + 1}</td>
-        <td><input value="${esc(l.item)}" autocomplete="off" placeholder="Type words: 40 bar, breather rh ..." oninput="DC.lines[${i}].item=this.value;itemSearch(${i},this)" onfocus="itemSearch(${i},this)" onkeydown="sugKey(event,${i})" onblur="setTimeout(hideSug,200)">
-            <input class="descr" value="${esc(l.descr || '')}" placeholder="Second line (optional): Each Bar 3 Mtrs" onchange="setLine(${i},'descr',this.value)"></td>
+        <td><input value="${esc(l.item)}" autocomplete="off" oninput="DC.lines[${i}].item=this.value;itemSearch(${i},this)" onfocus="itemSearch(${i},this)" onkeydown="sugKey(event,${i})" onblur="setTimeout(hideSug,200)">
+            <div class="lbl-note" style="margin-top:.3rem">Second line, printed under the item (optional)</div>
+            <input class="descr" value="${esc(l.descr || '')}" onchange="setLine(${i},'descr',this.value)"></td>
         <td><input value="${esc(l.hsn || '')}" onchange="setLine(${i},'hsn',this.value)"></td>
         <td><input class="num" value="${l.qty ?? ''}" inputmode="decimal" oninput="setLine(${i},'qty',this.value)"></td>
         <td><input value="${esc(l.unit || '')}" list="unit-list" oninput="this.value=this.value.toUpperCase()" onchange="setLine(${i},'unit',this.value)"></td>
