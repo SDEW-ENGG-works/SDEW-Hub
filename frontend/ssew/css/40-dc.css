@@ -1,0 +1,59 @@
+/* DC page */
+.search-box { min-width: 260px; }
+.dc-stats { display: flex; gap: .8rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.dc-stat { background: var(--card, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 10px; padding: .6rem 1rem; min-width: 150px; }
+.dc-stat small { display: block; color: var(--muted, #64748b); font-size: .72rem; }
+.dc-stat b { font-size: 1.25rem; }
+.dc-form textarea, .dc-form input, .dc-form select { font: inherit; }
+.dc-form textarea { resize: vertical; padding: .5rem .6rem; border: 1px solid var(--border, #cbd5e1); border-radius: 8px; }
+.dc-more { margin-top: .6rem; }
+.dc-more summary { cursor: pointer; font-size: .8rem; color: var(--muted, #64748b); margin-bottom: .5rem; }
+.dc-lines input { width: 100%; min-width: 0; padding: .35rem .45rem; border: 1px solid var(--border, #cbd5e1); border-radius: 6px; }
+.dc-lines td { vertical-align: top; }
+.dc-lines .num { text-align: right; }
+.dc-lines .amt { text-align: right; font-weight: 600; white-space: nowrap; padding-top: .55rem; }
+.dc-lines .descr { margin-top: .25rem; font-style: italic; font-size: .8rem; }
+.dc-total { display: flex; justify-content: flex-end; gap: 2rem; font-size: .95rem; margin-top: .4rem; }
+.dc-total b { font-size: 1.15rem; }
+.dc-total .words { color: var(--muted, #64748b); font-style: italic; }
+.dc-warn:empty { display: none; }
+.dc-warn { margin-top: .6rem; padding: .55rem .8rem; border-radius: 8px; background: #fef3c7; color: #92400e; font-size: .85rem; }
+.dc-b { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .72rem; font-weight: 600; }
+.dc-b.saved { background: #dcfce7; color: #166534; }
+.dc-b.cancelled { background: #fee2e2; color: #991b1b; }
+.dc-b.tally { background: #e0e7ff; color: #3730a3; }
+tr.cx td { color: #94a3b8; text-decoration: line-through; }
+.dc-items { font-size: .8rem; color: var(--muted, #475569); max-width: 420px; }
+.data-table tr.click { cursor: pointer; }
+.data-table tr.click:hover td { background: #f8fafc; }
+@media (max-width: 760px) {
+    .form-grid-4, .form-grid-2 { grid-template-columns: 1fr 1fr; }
+    .form-grid-4 > [style*="span 2"] { grid-column: span 2; }
+    .search-box { min-width: 0; width: 100%; }
+}
+.dc-form input:not([type=checkbox]), .dc-form textarea, .search-box, #confirm-reason {
+    padding: .5rem .65rem; border: 1px solid var(--border, #cbd5e1); border-radius: 8px; font: inherit; font-size: .88rem;
+    background: #fff; color: inherit; outline: none; }
+.dc-form input:focus, .dc-form textarea:focus, .search-box:focus { border-color: #7c3aed; box-shadow: 0 0 0 3px rgba(124, 58, 237, .12); }
+.dc-form input[readonly] { background: #f1f5f9; }
+.dc-lines input { padding: .38rem .5rem; font-size: .84rem; }
+.card { position: relative; }
+.item-sug { display: none; position: absolute; z-index: 50; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, .15); max-height: 320px; overflow-y: auto; }
+.item-sug .sg { display: flex; justify-content: space-between; gap: 1rem; padding: .45rem .7rem; cursor: pointer; font-size: .84rem; }
+.item-sug .sg small { color: #64748b; white-space: nowrap; }
+.item-sug .sg em { color: #7c3aed; font-style: normal; font-weight: 600; }
+.item-sug .sg.on, .item-sug .sg:hover { background: #f5f3ff; }
+.item-sug .sg b { color: #6d28d9; }
+.item-sug .none { color: #64748b; cursor: default; }
+.lbl-note { font-weight: 400; font-size: .72rem; color: #94a3b8; }
+.dc-lines .descr { margin-top: .15rem; }
+.dc-filter { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; margin-bottom: .9rem; }
+.dc-chips { display: flex; gap: .3rem; flex-wrap: wrap; }
+.dc-chip { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: .28rem .75rem; font: inherit; font-size: .8rem; cursor: pointer; color: #334155; }
+.dc-chip.on { background: #7c3aed; border-color: #7c3aed; color: #fff; }
+.dc-d { font-size: .8rem; color: #64748b; display: flex; align-items: center; gap: .35rem; }
+.dc-d input { padding: .3rem .45rem; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: .82rem; }
+.dc-act { white-space: nowrap; }
+.dc-items div { line-height: 1.45; }
+.dc-form select { padding: .5rem .65rem; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: .88rem; background: #fff; }

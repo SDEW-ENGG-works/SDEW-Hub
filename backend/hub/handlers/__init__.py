@@ -11,6 +11,7 @@
   /api/drinv/...                         DR -> Invoice: drafts from Delivery Requests, sent to Tally
   /api/drs/...                           Pending DRs: TAFE Channel DR Itemwise Report, last 90 days
   /api/dc/...                            DC: delivery challans made in the hub (instead of Tally)
+  /api/ssew/...                          Shirdi Sai: its DCs to SDEW and the invoice every 10 days
 """
 from . import admin, hub, login, masters  # noqa: F401
 from ..supp import handlers as _supp  # noqa: F401
@@ -22,3 +23,4 @@ from ..pocheck import handlers as _pocheck  # noqa: F401
 from ..drinv import handlers as _drinv  # noqa: F401
 from ..drs import handlers as _drs  # noqa: F401
 from ..dc import handlers as _dc  # noqa: F401
+from ..ssew import handlers as _ssew  # noqa: F401

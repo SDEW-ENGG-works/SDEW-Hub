@@ -6,7 +6,7 @@
 (function () {
     const path = location.pathname;
     const here = path.startsWith('/supp') ? 'supp' : path.startsWith('/chep') ? 'chep' : path.startsWith('/dqms') ? 'dqms'
-        : path.startsWith('/grin') ? 'grin' : path.startsWith('/pocheck') ? 'pocheck' : path.startsWith('/drinv') ? 'drinv' : path.startsWith('/drs') ? 'drs' : path.startsWith('/dc/') ? 'dc' : path.startsWith('/pay') ? 'pay' : path.startsWith('/admin') ? 'admin' : 'hub';
+        : path.startsWith('/grin') ? 'grin' : path.startsWith('/pocheck') ? 'pocheck' : path.startsWith('/drinv') ? 'drinv' : path.startsWith('/drs') ? 'drs' : path.startsWith('/dc/') ? 'dc' : path.startsWith('/ssew') ? 'ssew' : path.startsWith('/pay') ? 'pay' : path.startsWith('/admin') ? 'admin' : 'hub';
     const ME = window.HUB_USER || { access: null, admin: false, user: '' };
     const can = k => !ME.access || ME.access.includes(k);
     const ic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -25,6 +25,7 @@
         ['drinv', '/drinv/', 'DR → Invoice', '#a16207', ic('<rect x="3" y="4" width="8" height="16" rx="1"/><path d="M14 12h6"/><polyline points="17 9 20 12 17 15"/><line x1="5.5" y1="9" x2="8.5" y2="9"/><line x1="5.5" y1="13" x2="8.5" y2="13"/>')],
         ['drs', '/drs/', 'Pending DRs', '#0369a1', ic('<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><circle cx="12" cy="14" r="3"/><polyline points="12 12.6 12 14 13 14.7"/>')],
         ['dc', '/dc/', 'DC (Delivery challan)', '#7c3aed', ic('<rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 4v4h-7"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="18.5" r="2"/>')],
+        ['ssew', '/ssew/', 'Shirdi Sai', '#be185d', ic('<path d="M3 21h18"/><path d="M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/><line x1="9" y1="10" x2="15" y2="10"/>')],
         ['masters', '/#masters', 'Masters', '#334155', ic('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>'), 'masters'],
         ['admin', '/admin/', 'Admin', '#9f1239', ic('<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><circle cx="12" cy="11" r="3"/>')],
     ].filter(a => a[0] === 'admin' ? (ME.admin && ME.login) : can(a[0]));

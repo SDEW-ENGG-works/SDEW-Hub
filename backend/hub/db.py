@@ -195,6 +195,18 @@ CREATE TABLE IF NOT EXISTS dc_notes(
 CREATE INDEX IF NOT EXISTS ix_dc_notes_date ON dc_notes(dc_date);
 CREATE TABLE IF NOT EXISTS dc_parties(
     name TEXT PRIMARY KEY, address TEXT, gstin TEXT, state TEXT, updated_at TEXT);
+-- Shirdi Sai Engineering Works (ssew/): its DCs to SDEW and the tax invoice every 10 days; numbers per financial year
+CREATE TABLE IF NOT EXISTS ss_dcs(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, dc_no INTEGER, fy TEXT, dc_date TEXT, vehicle_no TEXT, note TEXT,
+    lines TEXT, qty REAL, value REAL, invoice_id INTEGER, status TEXT DEFAULT 'saved', cancel_reason TEXT,
+    created_by TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT, UNIQUE(fy, dc_no));
+CREATE INDEX IF NOT EXISTS ix_ss_dcs_date ON ss_dcs(dc_date);
+CREATE TABLE IF NOT EXISTS ss_invoices(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, inv_no INTEGER, fy TEXT, inv_date TEXT, period_from TEXT, period_to TEXT,
+    qty REAL, bill REAL, cgst REAL, sgst REAL, igst REAL, round_off REAL, total REAL, status TEXT DEFAULT 'saved',
+    created_by TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT, UNIQUE(fy, inv_no));
+CREATE TABLE IF NOT EXISTS ss_parts(
+    part TEXT PRIMARY KEY, descr TEXT, hsn TEXT, rate REAL, last TEXT, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS drinv_log(
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, user TEXT, action TEXT, detail TEXT, invoices TEXT, data TEXT);
 CREATE TABLE IF NOT EXISTS m_plants(

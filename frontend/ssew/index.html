@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shirdi Sai — DC and invoice</title>
+    <link rel="icon" href="/assets/favicon.svg?v=fd66ffa491">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/01-base.css?v=8fef5516b1">
+    <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
+    <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
+    <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
+    <link rel="stylesheet" href="css/40-dc.css?v=0a5c619d71">
+    <link rel="stylesheet" href="css/50-ssew.css?v=af5d377d3e">
+    <link rel="stylesheet" href="/css/hub.css?v=70974218c3">
+    <script src="/js/hubbar.js?v=738b1e5a38"></script>
+</head>
+
+<body>
+    <div class="app-container">
+        <header class="navbar">
+            <div class="nav-brand">
+                <span class="ss-brand">Shirdi Sai Engineering Works</span>
+                <span class="brand-divider" aria-hidden="true"></span>
+                <span class="brand-subtitle">DC and invoice</span>
+            </div>
+            <nav class="nav-links">
+                <button class="nav-btn active" id="nav-form-btn" onclick="newDc()">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    New DC
+                </button>
+                <button class="nav-btn" id="nav-dcs-btn" onclick="switchView('dcs')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 4v4h-7"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="18.5" r="2"/></svg>
+                    DCs <span class="badge secondary" id="dc-n" title="DCs to bill">0</span>
+                </button>
+                <button class="nav-btn" id="nav-inv-btn" onclick="switchView('inv')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                    Invoices <span class="badge warning" id="due-n" style="display:none"></span>
+                </button>
+                <button class="nav-btn" id="nav-parts-btn" onclick="switchView('parts')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+                    Parts &amp; rates
+                </button>
+            </nav>
+        </header>
+
+        <div class="ss-steps" id="ss-steps"></div>
+
+        <section class="view-section active" id="form-view">
+            <div class="section-header">
+                <div>
+                    <h2 id="form-title">New DC</h2>
+                    <p class="section-desc" id="form-desc">Step 1: a DC for each lot sent to Sri Durga Engineering Works. Type the part number or any words of it: the description and rate come in by themselves.</p>
+                </div>
+                <div class="header-actions">
+                    <button class="btn btn-danger-text" id="btn-delete" style="display:none" onclick="deleteDc()">Delete</button>
+                    <button class="btn btn-danger-text" id="btn-cancel" style="display:none" onclick="cancelDc()">Cancel DC</button>
+                    <button class="btn btn-secondary" id="btn-preview" onclick="previewDc()">Preview</button>
+                    <button class="btn btn-secondary" id="btn-print" style="display:none" onclick="printDc()">Print</button>
+                    <button class="btn btn-primary" id="btn-save" onclick="saveDc()">Save DC</button>
+                </div>
+            </div>
+            <div class="dc-form">
+                <div class="card">
+                    <div class="form-grid-4">
+                        <div class="form-group"><label>DC No.</label><input id="f-no" readonly></div>
+                        <div class="form-group"><label>DC Date <span class="required">*</span></label><input id="f-dc_date" type="date" onchange="showPeriod()"></div>
+                        <div class="form-group"><label>Vehicle No.</label><input id="f-vehicle_no" oninput="this.value=this.value.toUpperCase()"></div>
+                        <div class="form-group"><label>Note (not printed)</label><input id="f-note"></div>
+                    </div>
+                    <p class="hint" id="f-period"></p>
+                </div>
+                <div class="card">
+                    <div class="card-header-flex"><h3 class="card-title">Parts</h3>
+                        <span class="hint">Value = quantity × rate. A rate changed here becomes the part's rate for the next DCs.</span></div>
+                    <div class="table-wrapper"><table class="data-table compact dc-lines" id="lines-table"></table></div>
+                    <div class="item-sug" id="item-sug"></div>
+                    <button class="btn btn-outline btn-sm" onclick="addLine()">+ Add part</button>
+                    <div class="dc-total" id="dc-total"></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="view-section" id="dcs-view">
+            <div class="section-header">
+                <div>
+                    <h2>DCs</h2>
+                    <p class="section-desc">Every DC, newest first. "To bill" DCs go on the next invoice for their 10 days. Click a DC to open it.</p>
+                </div>
+            </div>
+            <div class="card">
+                <div class="dc-filter">
+                    <input class="search-box" id="dc-q" placeholder="Search DC no, part, vehicle" oninput="debounced(loadDcs, 300)">
+                    <div class="dc-chips" id="dc-chips"></div>
+                </div>
+                <div class="table-wrapper"><table class="data-table compact" id="dcs-table"></table></div>
+            </div>
+        </section>
+
+        <section class="view-section" id="inv-view">
+            <div class="section-header">
+                <div>
+                    <h2>Invoices</h2>
+                    <p class="section-desc">Step 2: on the 10th, 20th and last day of the month, make one tax invoice for that period's DCs (GST 18%: CGST 9% + SGST 9%).</p>
+                </div>
+            </div>
+            <div id="periods"></div>
+            <div class="card">
+                <h3 class="card-title">Invoices made</h3>
+                <div class="table-wrapper"><table class="data-table compact" id="inv-table"></table></div>
+            </div>
+        </section>
+
+        <section class="view-section" id="parts-view">
+            <div class="section-header">
+                <div>
+                    <h2>Parts &amp; rates</h2>
+                    <p class="section-desc">The rate each part is billed at. Change a rate here, or on a DC; the new rate is used from the next DC.</p>
+                </div>
+                <div class="header-actions"><button class="btn btn-primary" onclick="addPart()">+ New part</button></div>
+            </div>
+            <div class="card">
+                <div class="dc-filter"><input class="search-box" id="pt-q" placeholder="Search part no or description" oninput="debounced(loadParts, 250)"></div>
+                <div class="table-wrapper"><table class="data-table compact" id="parts-table"></table></div>
+            </div>
+        </section>
+    </div>
+
+    <div class="modal-backdrop" id="confirm-modal">
+        <div class="modal-card confirm-modal-card">
+            <div class="confirm-modal-icon">!</div>
+            <h3 id="confirm-title">Are you sure?</h3>
+            <p id="confirm-text"></p>
+            <input id="confirm-reason" placeholder="Reason (optional)" style="width:100%;margin:.4rem 0 .8rem">
+            <div class="confirm-modal-actions">
+                <button class="btn btn-outline" onclick="closeConfirm(false)">No</button>
+                <button class="btn btn-danger" id="confirm-yes" onclick="closeConfirm(true)">Yes</button>
+            </div>
+        </div>
+    </div>
+    <div id="toast-container"></div>
+
+    <script src="js/core/utils.js?v=f0aeaaa393"></script>
+    <script src="js/main.js?v=cd7035a7e6"></script>
+</body>
+
+</html>
