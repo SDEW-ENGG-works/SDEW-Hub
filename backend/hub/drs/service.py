@@ -120,7 +120,10 @@ def refresh(budget=None, done=None, log=print, session=None):
     from . import portal
     t0 = time.time()
     done = list(done or [])
-    s = session or portal.login(_env())
+    try:
+        s = session or portal.login(_env())
+    except Exception as e:  # noqa: BLE001
+        raise type(e)(f"Logging in to TAFE Channel from the hub's server: {e}") from e
     n = 0
     for plant in PLANTS:
         if f"{plant}:stop" in done:
@@ -139,6 +142,10 @@ def refresh(budget=None, done=None, log=print, session=None):
                 log(f"{plant}: TAFE Channel does not offer plant {portal.PLANTS[plant]} in the DR Itemwise Report - skipped")
                 done.append(f"{plant}:stop")
                 break
+            except portal.PortalError as e:
+                raise portal.PortalError(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y} (DR Itemwise Report, from the hub's server): {e}"
+                                         + (f" {len([k for k in done if ':' in k and not k.endswith('stop')])} searches were done "
+                                            "before this and are kept." if done else "")) from e
             data_rows = parse(got[1]) if got else []
             k = store(plant, d1, d2, data_rows)
             n += k
