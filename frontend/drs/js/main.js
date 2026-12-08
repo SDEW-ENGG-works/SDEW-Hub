@@ -1,4 +1,4 @@
-// Pending DRs: TAFE Channel's DR Itemwise Report (last 90 days, every TAFE plant), fetched by the hub.
+// Pending DRs: TAFE Channel's DR Itemwise Report (every pending DR, every TAFE plant), fetched by the hub.
 const DR = { data: null, plant: '', status: '', view: 'drs', q: '', busy: false };
 const ST = { 'OPEN': ['open', 'Open'], 'PENDING FOR INVOICE UPDATION': ['inv', 'Pending for invoice updation'],
     'PENDING FOR LR UPDATION': ['lr', 'Pending for LR updation'] };
@@ -22,7 +22,7 @@ function render() {
             <span class="rg"><small>From</small><b>${dmy(d.since)}</b></span><i>→</i>
             <span class="rg"><small>To</small><b>${dmy(today)}</b></span>
             <span class="rg today"><small>Today</small><b>${esc(dayName(today))} ${dmy(today)}</b></span>
-            <span class="rg-n">${d.days} days of DRs</span></div>` + (f
+            <span class="rg-n">${Math.round((new Date(today) - new Date(d.since)) / 864e5) + 1} days · from the oldest pending DR</span></div>` + (f
         ? `Fetched from TAFE Channel <b>${esc(f.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}</b>
            ${d.stale ? '<span class="old">· older than ' + d.stale_hours + ' hours</span>' : ''}`
         : 'Not fetched from TAFE Channel yet - press Fetch now.');
@@ -42,7 +42,7 @@ function render() {
                     <span><small>Old</small><b>${on.length}</b><em>${sq(on)} nos</em></span><i>=</i>
                     <span class="tot"><small>Total</small><b>${ls.length}</b><em>${sq(ls)} nos</em></span></div>`;
             })()}
-            <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs in 90 days${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}${p.lr_wait ? ` · ${p.lr_wait} invoiced, waiting for LR (not counted)` : ''}${p.hub_done ? ` · ${p.hub_done} invoiced from DR → Invoice, TAFE not updated yet (not counted)` : ''}</div>
+            <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs read${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}${p.lr_wait ? ` · ${p.lr_wait} invoiced, waiting for LR (not counted)` : ''}${p.hub_done ? ` · ${p.hub_done} invoiced from DR → Invoice, TAFE not updated yet (not counted)` : ''}</div>
             <div class="st">${sts || '<span class="muted">nothing pending</span>'}</div>
             <div class="dr-age">${['0-7', '8-15', '16-30', '31+'].map((k, i) => `<span class="a${i}" style="width:${100 * (a[k] || 0) / tot}%" title="${k} days: ${a[k] || 0}"></span>`).join('')}</div>
             <div class="dr-age-l"><span>0-7 d: ${a['0-7'] || 0}</span><span>8-15: ${a['8-15'] || 0}</span><span>16-30: ${a['16-30'] || 0}</span><span>31+: ${a['31+'] || 0}</span></div>

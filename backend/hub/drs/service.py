@@ -1,11 +1,16 @@
-"""Pending DRs: TAFE Channel's DR Itemwise Report (last 90 days, every TAFE plant) stored in tafe_drs, and the summary."""
+"""Pending DRs: TAFE Channel's DR Itemwise Report (every TAFE plant) stored in tafe_drs, and the summary.
+
+Every pending DR, however old (as TAFE Channel lists them): the last 90 days are always read, then the hub keeps
+going back 30 days at a time while TAFE still shows pending DRs there, and stops at the first 30 days with none
+(at most MAX_DAYS back)."""
 import time
 from datetime import date, datetime, timedelta
 
 from ..db import get_db, get_setting, rows, set_setting
 
-DAYS = 90
+DAYS = 90                      # always read (DRs per day, counts); older 30 days only while they hold pending DRs
 SLICE = 30                     # TAFE allows 31 days per search: 90 days = 3 searches per plant
+MAX_DAYS = 720                 # never further back than this
 PLANTS = ("MDU", "DBR", "MEX", "SBM", "IBU")
 CODE_PLANT = {"1000": "MDU", "1030": "DBR", "1010": "MEX", "1041": "SBM", "1140": "IBU"}
 LABELS = {"MDU": "Madurai K Patti 1000", "DBR": "Doddaballapur 1030", "MEX": "Madurai Exports 1010",
@@ -95,47 +100,62 @@ def store(plant, d1, d2, data_rows):
     return len(batch)
 
 
+def _slice(plant, i, today=None):
+    """The i-th 30 days of a plant, counted back from today (0 = the latest)."""
+    end = (today or date.today()) - timedelta(days=SLICE * i)
+    return plant, end - timedelta(days=SLICE - 1), end
+
+
 def slices(today=None):
-    """[(plant, d1, d2)] for the last 90 days, newest first, each 30 days."""
-    t = today or date.today()
-    out = []
-    for plant in PLANTS:
-        end = t
-        for _ in range(DAYS // SLICE):
-            start = end - timedelta(days=SLICE - 1)
-            out.append((plant, start, end))
-            end = start - timedelta(days=1)
-    return out
+    """[(plant, d1, d2)] for the last 90 days (always read), newest first, each 30 days."""
+    return [_slice(p, i, today) for p in PLANTS for i in range(DAYS // SLICE)]
 
 
 def refresh(budget=None, done=None, log=print, session=None):
-    """Fetch every slice not done yet (all of them, or until budget seconds pass). -> dict(ok, more, done, rows)."""
+    """Fetch every slice not done yet (all of them, or until budget seconds pass). -> dict(ok, more, done, rows).
+
+    Per plant: the last 90 days, then 30 days further back at a time while the slice still has pending DRs.
+    done keeps the slices read ("MDU:2026-09-10") and "MDU:stop" once a plant is finished, so the website
+    can carry on in the next call."""
     from . import portal
     t0 = time.time()
     done = list(done or [])
     s = session or portal.login(_env())
     n = 0
-    for plant, d1, d2 in slices():
-        key = f"{plant}:{d1.isoformat()}"
-        if key in done:
+    for plant in PLANTS:
+        if f"{plant}:stop" in done:
             continue
-        if budget and time.time() - t0 > budget:
-            return dict(ok=True, more=True, done=done, rows=n)
-        log(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y}: asking TAFE Channel…")
-        try:
-            got = portal.fetch(s, plant, d1, d2)
-        except portal.NoPlant:
-            log(f"{plant}: TAFE Channel does not offer plant {portal.PLANTS[plant]} in the DR Itemwise Report - skipped")
-            done += [f"{plant}:{a.isoformat()}" for p, a, _ in slices() if p == plant]
-            continue
-        data_rows = parse(got[1]) if got else []
-        k = store(plant, d1, d2, data_rows)
-        n += k
-        log(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y}: {k} DR lines")
-        done.append(key)
-    cutoff = (date.today() - timedelta(days=DAYS - 1)).isoformat()
+        for i in range(MAX_DAYS // SLICE):
+            _, d1, d2 = _slice(plant, i)
+            key = f"{plant}:{d1.isoformat()}"
+            if key in done:
+                continue
+            if budget and time.time() - t0 > budget:
+                return dict(ok=True, more=True, done=done, rows=n)
+            log(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y}: asking TAFE Channel…")
+            try:
+                got = portal.fetch(s, plant, d1, d2)
+            except portal.NoPlant:
+                log(f"{plant}: TAFE Channel does not offer plant {portal.PLANTS[plant]} in the DR Itemwise Report - skipped")
+                done.append(f"{plant}:stop")
+                break
+            data_rows = parse(got[1]) if got else []
+            k = store(plant, d1, d2, data_rows)
+            n += k
+            pend = sum(1 for r in data_rows if (r.get("status") or "") in PENDING)
+            log(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y}: {k} DR lines, {pend} pending")
+            done.append(key)
+            if i >= DAYS // SLICE - 1 and pend == 0:      # past the 90 days and nothing pending here: stop
+                done.append(f"{plant}:stop")
+                break
+        else:
+            done.append(f"{plant}:stop")
+    # DRs older than the oldest 30 days read for a plant are no longer checked: drop them
     con = get_db()
-    con.execute("DELETE FROM tafe_drs WHERE issue_date < ?", (cutoff,))
+    for plant in PLANTS:
+        starts = [k.split(":", 1)[1] for k in done if k.startswith(plant + ":") and k[len(plant) + 1:] != "stop"]
+        if starts:
+            con.execute("DELETE FROM tafe_drs WHERE plant=? AND issue_date < ?", (plant, min(starts)))
     con.commit()
     set_setting("drs.fetched", datetime.now().isoformat(timespec="seconds"))
     return dict(ok=True, more=False, done=done, rows=n)
@@ -156,7 +176,7 @@ def _age(iso, today):
 def summary():
     """Per plant: pending DR count, quantity, by status, by age, by part; and the pending lines."""
     from ..services.cache import cached
-    return cached("drs.summary", ("tafe_drs", "drinv_drafts"), _summary, extra=date.today().isoformat() + "|v6")
+    return cached("drs.summary", ("tafe_drs", "drinv_drafts"), _summary, extra=date.today().isoformat() + "|v7")
 
 
 def _summary():
@@ -223,7 +243,14 @@ def _summary():
     return dict(plants=out, total=tot, pending=pending, statuses=list(PENDING), days=DAYS, labels=LABELS,
                 order=list(PLANTS), daily=sorted(daily.values(), key=lambda x: (x["date"], x["plant"])),
                 fetched=get_setting("drs.fetched"), stale_hours=STALE_HOURS,
-                since=(today - timedelta(days=DAYS - 1)).isoformat(), today=today.isoformat())
+                since=_since(pending, today), window=(today - timedelta(days=DAYS - 1)).isoformat(),
+                today=today.isoformat())
+
+
+def _since(pending, today):
+    """From date on the page: the oldest pending DR (else the start of the 90 days)."""
+    ds = [r["issue_date"] for r in pending if r.get("issue_date")]
+    return min(ds) if ds else (today - timedelta(days=DAYS - 1)).isoformat()
 
 
 def is_stale():

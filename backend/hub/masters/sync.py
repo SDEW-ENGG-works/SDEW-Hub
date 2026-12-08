@@ -149,7 +149,7 @@ def run_drs(ctx):
     from ..drs import service as drs
     res = drs.refresh(budget=BUDGET if config.ON_VERCEL else None, done=ctx.get("done"), log=ctx["log"])
     return dict(ok=True, rows=res["rows"], more=res["more"], detail=dict(done=res["done"]),
-                message=f"{res['rows']} DR lines read (last {drs.DAYS} days, all TAFE plants)")
+                message=f"{res['rows']} DR lines read (every pending DR, all TAFE plants)")
 
 
 RUNNERS = dict(po=run_po, grin=run_grin, payments=run_payments, notes=run_notes, balance=run_balance, dqms=run_dqms,
