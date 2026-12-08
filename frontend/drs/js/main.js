@@ -108,7 +108,7 @@ function renderTable() {
     document.getElementById('dr-foot').textContent = `${rs.length} pending DR(s), ${q0(rs.reduce((a, r) => a + (r.qty || 0), 0))} nos.`;
 }
 
-// Fetch now: one call reads as many 30-day searches as fit (the website stops a call at 5 minutes); carry on until done
+// Fetch now: one call reads as many 10-day searches as fit (the website stops a call at 5 minutes); carry on until done
 async function fetchNow(auto = false) {
     if (DR.busy) return;
     DR.busy = true;
@@ -119,7 +119,7 @@ async function fetchNow(auto = false) {
     log.textContent = (auto ? 'Data older than 3 hours - fetching from TAFE Channel by itself…\n' : 'Fetching from TAFE Channel…\n');
     let done = [];
     try {
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 30; i++) {
             const r = await apiJson('/api/drs/refresh', 'POST', { done });
             (r.log || []).forEach(l => { log.textContent += l + '\n'; });
             log.scrollTop = log.scrollHeight;

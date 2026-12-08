@@ -27,7 +27,7 @@ def refresh(req):
     b = req.json if req._body_bytes else {}
     lines = []
     try:
-        r = service.refresh(budget=150 if config.ON_VERCEL else None, done=(b or {}).get("done"),
+        r = service.refresh(budget=100 if config.ON_VERCEL else None, done=(b or {}).get("done"),
                             log=lambda m: lines.append(m))
     except Exception as e:  # noqa: BLE001
         raise ApiError(str(e))

@@ -1,7 +1,7 @@
 """Pending DRs: TAFE Channel's DR Itemwise Report (every TAFE plant) stored in tafe_drs, and the summary.
 
 Every pending DR, however old (as TAFE Channel lists them): the last 90 days are always read, then the hub keeps
-going back 30 days at a time while TAFE still shows pending DRs there, and stops at the first 30 days with none
+going back 10 days at a time while TAFE still shows pending DRs there, and stops after 30 days in a row with none
 (at most MAX_DAYS back)."""
 import time
 from datetime import date, datetime, timedelta
@@ -9,7 +9,8 @@ from datetime import date, datetime, timedelta
 from ..db import get_db, get_setting, rows, set_setting
 
 DAYS = 90                      # always read (DRs per day, counts); older 30 days only while they hold pending DRs
-SLICE = 30                     # TAFE allows 31 days per search: 90 days = 3 searches per plant
+SLICE = 10                     # days per search (TAFE allows 31, but a 30-day search can hang on its side): 9 per plant
+EMPTY_STOP = 3                 # past the 90 days: stop after this many searches in a row with no pending DR (30 days)
 MAX_DAYS = 720                 # never further back than this
 PLANTS = ("MDU", "DBR", "MEX", "SBM", "IBU")
 CODE_PLANT = {"1000": "MDU", "1030": "DBR", "1010": "MEX", "1041": "SBM", "1140": "IBU"}
@@ -137,22 +138,29 @@ def refresh(budget=None, done=None, log=print, session=None):
                 return dict(ok=True, more=True, done=done, rows=n)
             log(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y}: asking TAFE Channel…")
             try:
-                got = portal.fetch(s, plant, d1, d2)
+                data_rows = _fetch_range(portal, s, plant, d1, d2, log, deadline=(t0 + budget) if budget else None,
+                                         days=f"{plant}:split:{d1.isoformat()}" in done)
+            except _OutOfTime:      # this call's time is used up: the next call asks these days one at a time
+                done.append(f"{plant}:split:{d1.isoformat()}")
+                return dict(ok=True, more=True, done=done, rows=n)
             except portal.NoPlant:
                 log(f"{plant}: TAFE Channel does not offer plant {portal.PLANTS[plant]} in the DR Itemwise Report - skipped")
                 done.append(f"{plant}:stop")
                 break
             except portal.PortalError as e:
                 raise portal.PortalError(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y} (DR Itemwise Report, from the hub's server): {e}"
-                                         + (f" {len([k for k in done if ':' in k and not k.endswith('stop')])} searches were done "
+                                         + (f" {len([k for k in done if k.count(':') == 1 and not k.endswith('stop')])} searches were done "
                                             "before this and are kept." if done else "")) from e
-            data_rows = parse(got[1]) if got else []
             k = store(plant, d1, d2, data_rows)
             n += k
             pend = sum(1 for r in data_rows if (r.get("status") or "") in PENDING)
             log(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y}: {k} DR lines, {pend} pending")
             done.append(key)
-            if i >= DAYS // SLICE - 1 and pend == 0:      # past the 90 days and nothing pending here: stop
+            if not pend:
+                done.append(f"{plant}:empty:{d1.isoformat()}")
+            # past the 90 days and the last 30 days searched had no pending DR: stop
+            if i >= DAYS // SLICE - 1 and i >= EMPTY_STOP - 1 and all(
+                    f"{plant}:empty:{_slice(plant, j)[1].isoformat()}" in done for j in range(i - EMPTY_STOP + 1, i + 1)):
                 done.append(f"{plant}:stop")
                 break
         else:
@@ -160,12 +168,41 @@ def refresh(budget=None, done=None, log=print, session=None):
     # DRs older than the oldest 30 days read for a plant are no longer checked: drop them
     con = get_db()
     for plant in PLANTS:
-        starts = [k.split(":", 1)[1] for k in done if k.startswith(plant + ":") and k[len(plant) + 1:] != "stop"]
+        starts = [k.split(":", 1)[1] for k in done if k.startswith(plant + ":") and k.count(":") == 1 and not k.endswith(":stop")]
         if starts:
             con.execute("DELETE FROM tafe_drs WHERE plant=? AND issue_date < ?", (plant, min(starts)))
     con.commit()
     set_setting("drs.fetched", datetime.now().isoformat(timespec="seconds"))
     return dict(ok=True, more=False, done=done, rows=n)
+
+
+class _OutOfTime(Exception):
+    pass
+
+
+def _fetch_range(portal, s, plant, d1, d2, log, deadline=None, days=False):
+    """The DR lines of d1..d2. When TAFE Channel does not answer a search, the days are split in two and asked again
+    (down to 1 day), since a smaller search often answers when a bigger one hangs. days=True: one day at a time."""
+    if days and d1 < d2:
+        out, d = [], d1
+        while d <= d2:
+            out += _fetch_range(portal, s, plant, d, d, log, deadline)
+            d += timedelta(days=1)
+        return out
+    if deadline and time.time() > deadline:
+        raise _OutOfTime()
+    try:
+        got = portal.fetch(s, plant, d1, d2)
+    except portal.NoPlant:
+        raise
+    except portal.PortalError as e:
+        if d1 >= d2 or "did not answer" not in str(e):
+            raise
+        mid = d1 + timedelta(days=(d2 - d1).days // 2)
+        log(f"{plant} {d1:%d-%m-%Y} to {d2:%d-%m-%Y}: no answer - asking in two smaller searches")
+        return (_fetch_range(portal, s, plant, d1, mid, log, deadline)
+                + _fetch_range(portal, s, plant, mid + timedelta(days=1), d2, log, deadline))
+    return parse(got[1]) if got else []
 
 
 def _env():
