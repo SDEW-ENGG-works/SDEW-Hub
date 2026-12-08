@@ -79,3 +79,85 @@ async function deleteRun(id) {
     await refreshBootstrap();
     loadRuns();
 }
+
+
+// ---------------------------------------------------------------- History tabs
+appState.histTab = 'runs';
+function histTab(t) {
+    appState.histTab = t;
+    document.querySelectorAll('.hist-tab').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    ['runs', 'packing', 'graph'].forEach(k => { document.getElementById('hist-' + k).style.display = k === t ? '' : 'none'; });
+    document.getElementById('hist-actions').style.display = t === 'runs' ? '' : 'none';
+    if (t === 'packing') loadPacking();
+    if (t === 'graph') loadBoxGraph();
+}
+
+const boxText = bs => (bs || []).map(b => `<span style="white-space:nowrap">${b.box ? esc(b.box) + (b.lid ? '-' + esc(b.lid) : '') : '?'} <b>${b.n}</b></span>`).join(' · ');
+
+async function loadPacking() {
+    const el = document.getElementById('packing-table');
+    let list;
+    try { list = await api('/api/chep/packing'); } catch (e) { return showToast(e.message, 'danger'); }
+    el.innerHTML = `<thead><tr><th>Uploaded</th><th>File</th><th>Sheets (latest day)</th><th class="num">Invoices</th><th class="num">CHEP</th><th>Boxes</th><th>CHEP files made</th><th></th></tr></thead><tbody>`
+        + (list.map(b => {
+            const cur = b.sheets.filter(s => s.current), older = b.sheets.length - cur.length;
+            const inv = cur.reduce((a, s) => a + s.lines, 0), ch = cur.reduce((a, s) => a + s.cheps, 0);
+            const sheets = cur.map(s => `<div class="pk-sheet"><b>${esc(s.name)}</b> <span class="muted">${esc(s.plant || '?')} · ${s.date ? shortDate(s.date) : 'no date'} · ${s.lines} inv</span><div class="pk-box">${boxText(s.boxes)}</div></div>`).join('');
+            return `<tr><td style="white-space:nowrap">${esc(when(b.uploaded_at))}</td><td class="strong">${esc(b.name)}</td>
+                <td>${sheets}${older ? `<div class="muted" style="font-size:.74rem">+ ${older} older sheet${older > 1 ? 's' : ''} in the file</div>` : ''}</td>
+                <td class="num">${inv}</td><td class="num">${ch}</td>
+                <td>${boxText(mergeBoxes(cur))}</td>
+                <td>${b.runs ? `<span class="status-badge active">${b.runs}</span>` : '<span class="muted">none</span>'}</td>
+                <td class="row-actions">${b.has_file ? `<button class="btn btn-outline btn-sm" onclick="downloadPacking(${b.id}, this)">Download</button>` : ''}
+                    <button class="btn btn-outline btn-sm" onclick="openPacking(${b.id})">Open</button></td></tr>`;
+        }).join('') || '<tr><td colspan="8" class="muted-cell">No packing list uploaded yet</td></tr>') + '</tbody>';
+}
+
+function mergeBoxes(sheets) {
+    const m = {};
+    sheets.forEach(s => (s.boxes || []).forEach(b => { const k = b.code; m[k] = m[k] ? { ...m[k], n: m[k].n + b.n } : { ...b }; }));
+    return Object.values(m);
+}
+
+async function downloadPacking(id, btn) {
+    setBusy(btn, true, '…');
+    try {
+        const res = await fetch(`/api/chep/packing/${id}/file`);
+        if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Server error ${res.status}`); }
+        const blob = await res.blob(), cd = res.headers.get('Content-Disposition') || '';
+        const m = cd.match(/filename\*=UTF-8''([^;]+)/) || cd.match(/filename="([^"]+)"/);
+        const a = document.createElement('a'), url = URL.createObjectURL(blob);
+        a.href = url; a.download = m ? decodeURIComponent(m[1]) : 'packing list.xls';
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) { showToast(e.message, 'danger'); }
+    setBusy(btn, false);
+}
+
+async function openPacking(id) {
+    switchView('create'); await openBatch(id);
+}
+
+// ---------------------------------------------------------------- boxes per month (stacked bars by box size)
+const BOX_COLORS = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#0891b2', '#dc2626'];
+async function loadBoxGraph() {
+    let d;
+    try { d = await api('/api/chep/boxes/monthly'); } catch (e) { return showToast(e.message, 'danger'); }
+    const sizes = [...new Set([...d.sizes.map(s => s.box), ...d.months.flatMap(m => Object.keys(m.by_size))])];
+    const used = sizes.filter(b => d.months.some(m => m.by_size[b]));
+    const col = b => BOX_COLORS[sizes.indexOf(b) % BOX_COLORS.length];
+    const mName = k => new Date(k + '-01T00:00:00').toLocaleString('en-IN', { month: 'short', year: '2-digit' });
+    const total = d.months.reduce((a, m) => a + m.total, 0);
+    document.getElementById('graph-sub').textContent = d.months.length ? `${total.toLocaleString('en-IN')} boxes in ${d.months.length} month${d.months.length > 1 ? 's' : ''} · from the CHEP files made (an invoice counted once)` : '';
+    document.getElementById('box-legend').innerHTML = used.map(b => `<span><i style="background:${col(b)}"></i>${esc(b)}</span>`).join('');
+    const max = Math.max(1, ...d.months.map(m => m.total));
+    document.getElementById('box-chart').innerHTML = d.months.length ? d.months.map(m => `
+        <div class="bc-col" title="${esc(mName(m.month))}: ${m.total} boxes&#10;${used.filter(b => m.by_size[b]).map(b => `${b}: ${m.by_size[b]}`).join('&#10;')}">
+            <div class="bc-n">${m.total.toLocaleString('en-IN')}</div>
+            <div class="bc-bar" style="height:${Math.round(220 * m.total / max)}px">${used.filter(b => m.by_size[b]).map(b =>
+                `<div style="background:${col(b)};flex:${m.by_size[b]}"></div>`).join('')}</div>
+            <div class="bc-m">${esc(mName(m.month))}</div></div>`).join('')
+        : '<div class="muted-cell" style="padding:2rem">No CHEP file made yet</div>';
+    const plants = [...new Set(d.months.flatMap(m => Object.keys(m.by_plant)))].sort();
+    document.getElementById('box-table').innerHTML = d.months.length ? `<thead><tr><th>Month</th>${used.map(b => `<th class="num">${esc(b)}</th>`).join('')}${plants.map(p => `<th class="num">${esc(p)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>`
+        + [...d.months].reverse().map(m => `<tr><td>${esc(mName(m.month))}</td>${used.map(b => `<td class="num">${m.by_size[b] || ''}</td>`).join('')}${plants.map(p => `<td class="num">${m.by_plant[p] || ''}</td>`).join('')}<td class="num strong">${m.total}</td></tr>`).join('') + '</tbody>' : '';
+}

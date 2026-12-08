@@ -177,3 +177,32 @@ def checks(lines, rows, settings, tinfo, doc_date):
         warn.append(f"{len(rows)} rows - the CHEP portal reads only 200 rows per file, so the download will be "
                     "a .zip with separate files (each invoice kept whole). Upload every file in it.")
     return warn
+
+
+def _short(sku):
+    """A399014400 -> 14400 (the CHEP box / lid number people use)."""
+    sku = str(sku or "").strip()
+    return sku[-5:] if len(sku) > 5 else sku
+
+
+def sheet_boxes(sheet, settings, master=None):
+    """Boxes on one packing list sheet by CHEP size, as the Create page decides them: the size columns,
+    else the size last used for the part. -> [{code, box, lid, n}] e.g. box 14400, lid 13049, n 2."""
+    master = part_master() if master is None else master
+    tmap = type_map(settings)
+    count = {}
+    for ln in sheet["lines"]:
+        known = {k: v for k, v in ln["sizes"].items() if not k.startswith("?")}
+        if known:
+            for k, v in known.items():
+                count[k] = count.get(k, 0) + v
+        elif ln["chep"] > 0 and ln["part"] in master:
+            k = master[ln["part"]]["type"]
+            count[k] = count.get(k, 0) + ln["chep"]
+        elif ln["chep"] > 0:
+            count["?"] = count.get("?", 0) + ln["chep"]
+    out = []
+    for k, n in sorted(count.items(), key=lambda x: x[0]):
+        t = tmap.get(k) or {}
+        out.append(dict(code=k, box=_short(t.get("pallet")), lid=_short(t.get("lid")), n=int(n)))
+    return out

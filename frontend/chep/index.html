@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="css/05-ratecard.css?v=a6e7e5b643">
     <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
     <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
-    <link rel="stylesheet" href="css/30-chep.css?v=2406f3d342">
+    <link rel="stylesheet" href="css/30-chep.css?v=4811bd4938">
     <link rel="stylesheet" href="/css/hub.css?v=70974218c3">
     <script src="/js/hubbar.js?v=f0d5405a43"></script>
 </head>
@@ -172,16 +172,31 @@
             <div class="section-header">
                 <div>
                     <h2>History</h2>
-                    <p class="section-desc">Every CHEP template made — download any of them again, or tick several and combine them into one sheet.</p>
+                    <p class="section-desc">Every CHEP template made, every packing list uploaded, and the boxes sent each month.</p>
                 </div>
-                <div class="header-actions">
+                <div class="header-actions" id="hist-actions">
                     <button class="btn btn-primary" id="btn-combine" onclick="combineRuns()" disabled>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                         Combine &amp; download
                     </button>
                 </div>
             </div>
-            <div class="card">
+            <div class="hist-tabs">
+                <button class="hist-tab on" data-t="runs" onclick="histTab('runs')">CHEP files</button>
+                <button class="hist-tab" data-t="packing" onclick="histTab('packing')">Packing lists</button>
+                <button class="hist-tab" data-t="graph" onclick="histTab('graph')">Boxes per month</button>
+            </div>
+            <div class="card hist-pane" id="hist-packing" style="display:none">
+                <p class="hint">Every packing list uploaded, newest first, with its sheets and the boxes on each. Download gives the file as it was uploaded; Open loads it on Create.</p>
+                <div class="table-wrapper"><table class="data-table" id="packing-table"></table></div>
+            </div>
+            <div class="card hist-pane" id="hist-graph" style="display:none">
+                <div class="card-header-flex"><h3 class="card-title">CHEP boxes sent per month</h3><span class="hint" id="graph-sub"></span></div>
+                <div class="box-legend" id="box-legend"></div>
+                <div class="box-chart" id="box-chart"></div>
+                <div class="table-wrapper"><table class="data-table compact" id="box-table"></table></div>
+            </div>
+            <div class="card hist-pane" id="hist-runs">
                 <div class="table-wrapper">
                     <table class="data-table">
                         <thead><tr><th style="width:36px"><input type="checkbox" id="runs-all" title="Tick all" onchange="tickAllRuns(this.checked)"></th><th>Made on</th><th>File</th><th>Doc Date</th><th>Packing list</th><th>Sheets</th><th class="num">Invoices</th><th class="num">CHEPs</th><th class="num">Rows</th><th>LEAP</th><th></th></tr></thead>
@@ -395,8 +410,8 @@
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=a94942f109"></script>
-    <script src="js/pages/create.js?v=00379f0166"></script>
-    <script src="js/pages/history.js?v=9a6d39ff33"></script>
+    <script src="js/pages/create.js?v=8ef437880d"></script>
+    <script src="js/pages/history.js?v=65a9f18722"></script>
     <script src="js/pages/parts.js?v=0abb5c733b"></script>
     <script src="js/pages/settings.js?v=135551509a"></script>
     <script src="js/pages/leap.js?v=727f8adb8e"></script>

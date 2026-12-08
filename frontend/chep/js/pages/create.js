@@ -91,6 +91,14 @@ function isCurrentSheet(s) {
     return !latest || s.date === latest || appState.selected.has(s.name);
 }
 
+// "Box 14400-13049 — 2 nos (00-2 & LID 49-2)": each CHEP size on the sheet, box and lid
+function boxLine(boxes) {
+    if (!boxes || !boxes.length) return '';
+    return '<div class="s-box">' + boxes.map(b => b.box
+        ? `<div>Box <b>${esc(b.box)}${b.lid ? '-' + esc(b.lid) : ''}</b> — <b>${b.n} nos</b> <span>(${esc(b.box.slice(-2))}-${b.n}${b.lid ? ` &amp; LID ${esc(b.lid.slice(-2))}-${b.n}` : ''})</span></div>`
+        : `<div class="warn">Size not known — <b>${b.n} nos</b></div>`).join('') + '</div>';
+}
+
 function renderSheets() {
     const el = document.getElementById('sheet-list');
     const older = appState.batch.sheets.filter(s => !isCurrentSheet(s)).length;
@@ -103,6 +111,7 @@ function renderSheets() {
                 <div class="s-name">${esc(s.name)}</div>
                 <div class="s-sub"><b>${esc(s.plant || '?')}</b> · ${s.date ? shortDate(s.date) : 'no date'} · ${s.lines} invoices · ${s.cheps} CHEP</div>
                 <div class="s-sub">${esc(s.title)}</div>
+                ${boxLine(s.boxes)}
             </div></label>`;
     }).join('');
     const more = document.getElementById('sheet-more');
