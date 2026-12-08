@@ -284,3 +284,47 @@ def assign_numbers(req):
 @route("POST", r"/api/dqms-sync")
 def dqms_sync(req):
     return service.dqms_sync()
+
+
+# ---------------------------------------------------------------- packing tag stickers (Stickers tab)
+from . import stickers as _stk  # noqa: E402
+
+
+def _stk_err(fn, *a):
+    try:
+        return fn(*a)
+    except ValueError as e:
+        raise ApiError(str(e))
+    except LookupError as e:
+        raise ApiError(str(e), 404)
+
+
+@route("GET", r"/api/stickers")
+def stickers(req):
+    return _stk.listing(req.arg("since") or "", req.arg("until") or "", req.arg("plant") or "")
+
+
+@route("POST", r"/api/stickers/change")
+def sticker_change(req):
+    b = req.json or {}
+    return _stk_err(_stk.change, b.get("key") or "", b)
+
+
+@route("POST", r"/api/stickers/printed")
+def sticker_printed(req):
+    b = req.json or {}
+    if b.get("undo"):
+        return _stk.unmark(b.get("keys") or [])
+    return _stk_err(_stk.mark_printed, b.get("keys") or [])
+
+
+@route("POST", r"/api/stickers/settings")
+def sticker_settings(req):
+    return _stk_err(_stk.save_settings, req.json or {})
+
+
+@route("GET", r"/api/stickers/print")
+def sticker_print(req):
+    keys = [k for k in (req.arg("keys") or "").split(",") if k]
+    html = _stk_err(_stk.print_html, keys, req.arg("mode") or "print")
+    return Response(html.encode("utf-8"), content_type="text/html; charset=utf-8")

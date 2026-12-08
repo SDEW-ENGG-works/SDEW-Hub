@@ -171,6 +171,10 @@ CREATE TABLE IF NOT EXISTS drinv_drafts(
     igst REAL, round_off REAL, total REAL, remarks TEXT, status TEXT, issues TEXT, file_name TEXT,
     created_by TEXT, created_at TEXT, verified_by TEXT, verified_at TEXT, sent_by TEXT, sent_at TEXT,
     tally_msg TEXT, last_rate REAL, last_inv TEXT, title TEXT, price_date TEXT, UNIQUE(dr_no, part));
+-- DR -> Invoice > Stickers: boxes / qty per box changed on the Stickers tab and when each invoice's stickers were printed
+CREATE TABLE IF NOT EXISTS drinv_stickers(
+    draft_id INTEGER, line INTEGER, boxes REAL, per_box REAL, name TEXT, printed_at TEXT, printed_by TEXT,
+    prints INTEGER DEFAULT 0, updated_at TEXT, PRIMARY KEY(draft_id, line));
 -- "Read Tally structure": raw XML Tally gave for chosen invoices and ledgers, to match Tally's own format
 CREATE TABLE IF NOT EXISTS drinv_samples(
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, user TEXT, kind TEXT, ref TEXT, summary TEXT, text TEXT);
