@@ -28,7 +28,7 @@ PUBLIC_PREFIXES = ("/login.html", "/api/login", "/api/logout", "/api/auth", "/cs
                    "/api/cron/")      # Vercel Cron: checked with CRON_SECRET in handlers/admin.py
 
 # the pages a user can be given (key, name shown on the Admin page)
-PAGES = [("today", "Today"), ("supp", "Supplementary Bill"), ("chep", "CHEP Transfer"), ("dqms", "DQMS Upload"),
+PAGES = [("today", "Today"), ("supp", "Supplementary Bill"), ("chep", "CHEP Transfer"), ("dqms", "Process Upload"),
          ("grin", "GRIN & Payments"), ("pay", "Payments"), ("find", "Find & trace"), ("drop", "Drop files"),
          ("items", "Follow-ups"), ("masters", "Masters"), ("pocheck", "PO Price Check"), ("drinv", "DR → Invoice"),
          ("drs", "Pending DRs"), ("dc", "DC (delivery challan)")]

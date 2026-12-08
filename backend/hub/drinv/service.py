@@ -1699,7 +1699,7 @@ def dqms_sync():
     from . import dqms_link
     r = dqms_link.sync_all(rows("SELECT * FROM drinv_drafts"), config())
     if r["invoices"] or r["drs"]:
-        log_event("Linked to DQMS", f"{r['invoices']} invoice(s), {r['drs']} DR line(s) copied to DQMS Upload")
+        log_event("Linked to DQMS", f"{r['invoices']} invoice(s), {r['drs']} DR line(s) copied to Process Upload")
     return r
 
 

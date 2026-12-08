@@ -19,7 +19,7 @@ import tempfile
 
 from ..http import ApiError
 
-MODULE_NAMES = {"supp": "Supplementary Bill", "chep": "CHEP Transfer", "dqms": "DQMS Upload", "pos": "POs",
+MODULE_NAMES = {"supp": "Supplementary Bill", "chep": "CHEP Transfer", "dqms": "Process Upload", "pos": "POs",
                 "grin": "GRIN & Payments", "pay": "Payments"}
 
 

@@ -142,7 +142,7 @@ async function loadToday(quiet) {
                 <dt>History files</dt><dd>${m.chep.files}</dd>
                 <dt>Last file</dt><dd>${m.chep.last ? esc(dmy(m.chep.last.doc_date)) : '—'}</dd>
                 <dt>Parts with a CHEP size</dt><dd>${m.chep.parts}</dd></dl></a>
-        <a class="card mod-card" href="/dqms/"><h3>DQMS Upload</h3><span class="hint no-margin">Invoice PDFs → TAFE DQMS template.csv</span>
+        <a class="card mod-card" href="/dqms/"><h3>Process Upload</h3><span class="hint no-margin">Invoice PDFs → TAFE DQMS template.csv</span>
             <dl><dt>Invoices waiting</dt><dd>${m.dqms.waiting}</dd>
                 <dt>Files made</dt><dd>${m.dqms.files}</dd>
                 <dt>Last file</dt><dd>${m.dqms.last ? esc(m.dqms.last.file_name) : '—'}</dd>
@@ -282,7 +282,7 @@ async function openInvoice(no) {
                 <div><span>Packages</span><b>${iv.packages ?? ''}</b></div><div><span>E-way bill</span><b>${esc((iv.edits || {}).eway || iv.eway || '—')}</b></div></div>` : '') +
                 table([['file_name', 'DQMS file'], [r => esc(when(r.created_at)), 'Made']], s.rows) +
                 table([['record', 'Row'], ['part', 'Part'], ['batch_no', 'Batch'], ['status', 'Portal status'], ['message', 'Message']], s.status) +
-                `<a class="btn btn-outline btn-sm" href="/dqms/">Open DQMS Upload</a>`;
+                `<a class="btn btn-outline btn-sm" href="/dqms/">Open Process Upload</a>`;
         } else if (s.key === 'grin') inner = table([['grin_no', 'GRIN'], [r => esc(dmy(r.grin_date)), 'Date'], ['plant', 'Plant'], [r => refLink(r.po_no), 'PO'],
             [r => refLink(r.part_no), 'Part', 'mono'], [r => qty(r.grin_qty), 'GRIN qty', 'num'], [r => qty(r.accepted_qty), 'Accepted', 'num'],
             [r => qty(r.rejected_qty), 'Rejected', 'num'], [r => inr(r.part_rate), 'Rate', 'num']], s.rows);

@@ -628,7 +628,7 @@ async function pullDC() {
 }
 
 async function dqmsSync() {
-    try { const r = await apiJson('/api/drinv/dqms-sync', 'POST', {}); showToast(`DQMS Upload: ${r.invoices} invoice(s), ${r.drs} new DR line(s) copied`, 'success', 7000); }
+    try { const r = await apiJson('/api/drinv/dqms-sync', 'POST', {}); showToast(`Process Upload: ${r.invoices} invoice(s), ${r.drs} new DR line(s) copied`, 'success', 7000); }
     catch (e) { showToast(e.message, 'danger'); }
 }
 
