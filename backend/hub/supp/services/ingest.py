@@ -137,8 +137,9 @@ def _store_po(po, name, stored, kind):
                     (po["po_no"], po["plant_hint"], po["po_date"], po["valid_till"], po["bill_to"], len(po["items"]), fid,
                      _now(), f"{kind}: {name}"))
     for it in po["items"]:
-        con.execute("INSERT OR REPLACE INTO po_items(po_no,part,item,descr,uom,rate,blocks) VALUES(?,?,?,?,?,?,?)",
-                    (po["po_no"], it["part"], it["item"], it["descr"], it["uom"], it["rate"], json.dumps(it["blocks"])))
+        con.execute("INSERT OR REPLACE INTO po_items(po_no,part,item,descr,uom,rate,blocks,hsn,gst) VALUES(?,?,?,?,?,?,?,?,?)",
+                    (po["po_no"], it["part"], it["item"], it["descr"], it["uom"], it["rate"], json.dumps(it["blocks"]),
+                     it.get("hsn"), it.get("gst")))
     con.commit()
     if keep:
         msg = (f"PO {po['po_no']}: already loaded from the full PO - kept its {len(keep)} parts, added "

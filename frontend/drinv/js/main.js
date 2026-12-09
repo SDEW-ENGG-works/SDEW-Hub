@@ -101,7 +101,7 @@ function render() {
                     ${isOther(d) ? `<div class="di-small">PO date <input class="ed small" type="date" value="${esc(d.po_date || '')}" style="width:8.2rem"
                         onchange="edit(${d.id}, 'po_date', this.value)"></div>` : ''}</td>
                    <td class="clip">${ed(d, 'part', d.part, 'small' + (d.part ? '' : ' miss'), `placeholder="Part no" data-nav="${d.id}:part" style="font-weight:600"`)}
-                    <span class="di-small" title="${esc(d.descr || '')}">${esc(d.descr || '')}</span>`
+                    <span class="di-small" title="${esc(d.descr || '')}">${esc(d.descr || '')}${d.po_hsn ? ` · HSN ${esc(d.po_hsn)}${d.po_gst ? ` · GST ${d.po_gst}%` : ''}` : ''}</span>`
                 : `<td><b title="${esc(partyName(d.plant))}">${esc(isOther(d) ? partyLabel(d.plant) : (d.plant || '?'))}</b> ${isManual(d) ? '<span class="di-man">Manual</span>' : `<span class="di-dr">DR ${esc(d.dr_no)}</span>`}<div class="di-small">PO ${esc(d.po_no)}</div></td>
             <td class="clip"><b>${esc(d.part)}</b> <span class="di-small" title="${esc(d.descr || '')}">${esc(d.descr || '')}</span>`}
                 ${ed(d, 'item_name', d.item_name, 'small' + (d.item_name ? '' : ' miss'), `placeholder="Tally stock item" title="${esc(d.item_name || '')}"`)}</td>
@@ -754,7 +754,7 @@ function linesRow(d) {
     const rows = ex.map((x, k) => {
         const i = k + 2, amt = (parseFloat(x.qty) || 0) * (parseFloat(x.rate) || 0);
         return `<div class="di-line"><b>Part ${i}</b>${inp(i, 'part', x.part, 'Part no', '7.5rem')}
-            ${inp(i, 'item_name', x.item_name, 'Tally stock item', '16rem')}<span class="di-small">${esc(x.descr || '')}</span>
+            ${inp(i, 'item_name', x.item_name, 'Tally stock item', '16rem')}<span class="di-small">${esc(x.descr || '')}${x.hsn ? ` · HSN ${esc(x.hsn)}${x.gst ? ` · GST ${x.gst}%` : ''}` : ''}</span>
             <label>Qty ${inp(i, 'qty', x.qty, 'qty', '4.5rem', 'num')}</label><label>Rate ${inp(i, 'rate', n2l(x.rate), 'rate', '5.5rem', 'num')}</label>
             <span class="num">₹${amt ? amt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}</span>
             ${sent ? '' : `<button class="di-x" title="Remove this part" onclick="delLine(${d.id}, ${i})">✕</button>`}</div>`;

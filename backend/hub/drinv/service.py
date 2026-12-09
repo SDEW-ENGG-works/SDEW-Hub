@@ -529,6 +529,12 @@ def check(d, cfg=None, taken=None):
         add("error", "Tally stock item not known for this part - type the item name as it is in Tally")
     if not d.get("gst_rate"):
         add("error", "GST % not set")
+    if is_manual(d) and d.get("po_no"):
+        for i, x in enumerate(all_lines(d), 1):
+            pl = po_line(d.get("po_no"), (x.get("part") or "").strip().upper())
+            if pl.get("gst") and d.get("gst_rate") and abs(float(pl["gst"]) - float(d["gst_rate"])) >= 0.01:
+                add("error", f"{'Part ' + str(i) + ': ' if i > 1 else ''}PO {d['po_no']} gives HSN {pl.get('hsn') or '?'} "
+                             f"at GST {float(pl['gst']):g}%, the invoice has {float(d['gst_rate']):g}%")
     no = (d.get("inv_no") or "").strip()
     if not no:
         add("info", "Invoice number: given automatically from Tally's last number when you send")
@@ -588,6 +594,13 @@ def _rate(po_no, part, inv_date):
     return r
 
 
+def po_line(po_no, part):
+    """The PO's line for a part: description, HSN and GST % (HSN / GST are on capital-goods / development POs)."""
+    if not part:
+        return {}
+    return one("SELECT descr, hsn, gst FROM po_items WHERE po_no=? AND part=?", (po_no or "", part)) or {}
+
+
 def _plant(po_no):
     h = one("SELECT plant FROM po_headers WHERE po_no=?", (po_no,))
     p = (h or {}).get("plant") or ""
@@ -619,6 +632,9 @@ def _manual_fill(d, part_changed=True):
         d["item_name"] = name or d.get("item_name") or ""
         other = PARTIES.get(d.get("plant") or "")
         d["gst_rate"] = float(other["gst"]) if other else (h.get("gst") or (18.0 if part in GST18 else 5.0))
+        pl = po_line(d.get("po_no"), part)
+        if pl.get("gst"):                     # the PO gives the HSN and its GST: that wins
+            d["gst_rate"] = float(pl["gst"])
         d["last_rate"], d["last_inv"] = h.get("last_rate"), h.get("last_inv")
     r = _rate(d.get("po_no") or "", part, d.get("price_date") or d.get("inv_date"))
     d["rate_po"] = r
@@ -661,6 +677,8 @@ def _line_patch(d, patch):
                 it = one("SELECT descr FROM po_items WHERE po_no=? AND part=?", (d.get("po_no") or "", x["part"]))
                 x["item_name"] = name or x.get("item_name") or ""
                 x["descr"] = (it or {}).get("descr") or dsc or ""
+                pl = po_line(d.get("po_no"), x["part"])
+                x["hsn"], x["gst"] = pl.get("hsn"), pl.get("gst")
                 r = _rate(d.get("po_no") or "", x["part"], d.get("price_date") or d.get("inv_date"))
                 if r is not None:
                     x["rate"] = r
@@ -685,6 +703,19 @@ def _manual_patch(d, patch):
         if "part" in patch:
             d["part"] = str(patch["part"] or "").strip()
         _manual_fill(d, part_changed="part" in patch or "po_no" in patch)
+    if "po_no" in patch and extra_lines(d):
+        # a new PO: the 2nd, 3rd ... parts take its description, HSN / GST and price too
+        ex = extra_lines(d)
+        for x in ex:
+            p_ = (x.get("part") or "").strip().upper()
+            pl = po_line(d.get("po_no"), p_)
+            if pl:
+                x["descr"] = pl.get("descr") or x.get("descr") or ""
+                x["hsn"], x["gst"] = pl.get("hsn"), pl.get("gst")
+            r = _rate(d.get("po_no") or "", p_, d.get("price_date") or d.get("inv_date"))
+            if r is not None:
+                x["rate"] = r
+        d["extra"] = json.dumps(ex)
 
 
 def add_manual(plant="", inv_date=None, price_date=None):
@@ -906,6 +937,9 @@ def listing(status="", owner=None):
     _add_periods(ds)
     for d in ds:
         d["pack"] = parse_remarks(d.get("remarks"))
+        if is_manual(d) and d.get("po_no") and d.get("status") != "sent":
+            pl = po_line(d["po_no"], (d.get("part") or "").strip().upper())
+            d["po_hsn"], d["po_gst"] = pl.get("hsn"), pl.get("gst")
     ow = (" WHERE created_by=?", (owner,)) if owner is not None else ("", ())
     cnt = {r["status"]: r["n"] for r in rows(f"SELECT status, COUNT(*) n FROM drinv_drafts{ow[0]} GROUP BY status", ow[1])}
     return dict(drafts=ds, counts=cnt, next_no=next_number(), config=public_config(), history=history_log(owner=owner),

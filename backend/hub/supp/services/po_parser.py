@@ -10,12 +10,21 @@ Each item has date-wise price blocks:
     Pkg.Charges   Qty       2.50 INR  1 PC
     Freight charges         1.80 INR  1 PC
 A block's rate = Gross + Pkg.Charges + Freight.
+
+A "Purchase Order- Capital Goods" / development PO (e.g. 2010033064, TAFE Sembium, Dec 2026) has no price
+blocks: one net unit price per line and the HSN / GST on the next line:
+    1 JUOSGASP920306 - - 4410A02201_Leak fixture 1PC 11,379.00 11,379.00
+    90173029 CGST 9.00% SGST 9.00%
+Its price is valid always. A part on several lines (DEVCHARGES 4 times) keeps the first as it is and the
+others as "DEVCHARGES (6)" with their line number.
 """
 import re
 from html.parser import HTMLParser
 
 ITEM_RE = re.compile(r"^\s*(\d{1,4})\s+([0-9A-Z]{6,14})\s+-\s*(\S*)\s+-\s+(.*?)\s*([\d,]+\.\d{2})\s+(\d+)\s+([A-Z]{2,3})\s*([\d,.]*)\s*$")
 VALID_RE = re.compile(r"Valid from:\s*(\d\d\.\d\d\.\d{4})\s+to:\s*(\d\d\.\d\d\.\d{4})")
+NET_RE = re.compile(r"^\s*(\d{1,4})\s+([0-9A-Z]{4,20})\s+-\s*(\S*)\s+-\s+(.*?)\s+([\d,.]+)\s*([A-Z]{2,3})\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s*$")
+HSN_RE = re.compile(r"^\s*(\d{4,8})\s+(?:CGST\s+([\d.]+)\s*%)?\s*(?:SGST\s+([\d.]+)\s*%)?\s*(?:IGST\s+([\d.]+)\s*%)?\s*$")
 COND_RE = re.compile(r"^\s*(Gross Price|Pkg\.Charges\s+Qty|Freight charges|[A-Za-z][A-Za-z .]+?)\s+(-?[\d,]+\.\d+)\s+INR\s+(\d+)\s+(\w+)")
 
 
@@ -55,7 +64,7 @@ def text_lines(html):
 def looks_like_po(html):
     import html as _h
     t = _h.unescape(html[:200000]).replace("\xa0", " ")
-    return "Purchase order" in t and ("P.O.No" in t or "PO number" in t)
+    return "purchase order" in t.lower() and ("P.O.No" in t or "PO number" in t)
 
 
 def parse(html, bill_to_words=()):
@@ -73,6 +82,21 @@ def parse(html, bill_to_words=()):
             plant_hint = code
             break
 
+    # the line number can stand alone (a link in the .htm): "2" then "JUOSGASP920305 -  - ..." -> one line
+    merged, no = [], None
+    for ln in lines:
+        if re.fullmatch(r"\s*\d{1,4}\s*", ln):
+            no = ln.strip()
+            continue
+        if no is not None and ln.strip():
+            if re.match(r"\s*[0-9A-Z]{4,20}\s+-\s*\S*\s+-\s+", ln):
+                ln = f"{no}   {ln.strip()}"
+            else:
+                merged.append(no)
+            no = None
+        merged.append(ln)
+    lines = merged
+
     items, cur, blk, warnings = [], None, None, []
     for ln in lines:
         ln = re.sub(r"_{3,}", " ", ln)
@@ -82,6 +106,24 @@ def parse(html, bill_to_words=()):
                        per=int(m[6]), uom=m[7], blocks=[])
             items.append(cur)
             blk = None
+            continue
+        m = NET_RE.match(ln)
+        if m:
+            part = m[2]
+            if any(x["part"] == part for x in items):
+                part = f"{part} ({int(m[1])})"
+            rate = float(m[7].replace(",", ""))
+            cur = dict(item=int(m[1]), part=part, iss=m[3], descr=m[4].strip(), rate=rate, per=1, uom=m[6],
+                       blocks=[dict(frm="01.01.1900", to="31.12.9999", conds=dict(gross=rate))])
+            items.append(cur)
+            blk = None
+            continue
+        m = HSN_RE.match(ln)
+        if m and cur is not None and "hsn" not in cur:
+            cur["hsn"] = m[1]
+            gst = (float(m[2] or 0) + float(m[3] or 0)) or float(m[4] or 0)
+            if gst:
+                cur["gst"] = gst
             continue
         m = VALID_RE.search(ln)
         if m and cur is not None:

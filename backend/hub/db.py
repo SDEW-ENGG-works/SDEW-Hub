@@ -342,6 +342,7 @@ CREATE TABLE IF NOT EXISTS wipe_rows(
 
 # columns added after the first version: (table, column, type)
 MIGRATIONS = [
+    ("po_items", "hsn", "TEXT"), ("po_items", "gst", "REAL"),
     ("dc_notes", "currency", "TEXT"),
     ("po_headers", "source", "TEXT"),
     ("gp_tally_vouchers", "dr_no", "TEXT"),
