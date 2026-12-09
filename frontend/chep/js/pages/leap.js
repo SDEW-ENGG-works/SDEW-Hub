@@ -32,7 +32,7 @@ async function refreshLeap() {
 function leapStatusText(r) {
     const l = r.leap || {};
     return { verified: `LEAP ✓ ${l.confirmed} confirmed`, problems: `LEAP: ${l.missing || 0} missing`,
-        error: 'LEAP: stopped with error' }[r.leap_status] || r.leap_status;
+        error: 'LEAP: stopped with error', processing: `LEAP still processing · ${l.missing || 0} not in yet` }[r.leap_status] || r.leap_status;
 }
 
 async function startLeap(mode) {

@@ -32,8 +32,8 @@ from .reconcile import parse_pending_csv, problem_rows, reconcile
 BASE = (os.environ.get("LEAP_URL") or "https://my.leap-india.com").rstrip("/")
 REPORT_NAME = "Pending Inwards at C2"
 CONFIRM_WAIT = 30 * 60        # user has 30 minutes to press Submit
-JOB_WAIT = 10 * 60            # LEAP background job
-VERIFY_TRIES = 4              # report re-downloaded if invoices are still missing
+JOB_WAIT = 25 * 60            # LEAP background job (its queue can hold several jobs)
+VERIFY_TRIES = 12             # report re-downloaded while invoices are still missing (about 12 minutes)
 VERIFY_GAP = int(os.environ.get("LEAP_VERIFY_GAP") or 60)
 
 _lock = threading.Lock()
@@ -48,7 +48,7 @@ STATE = {}
 def _reset(**kw):
     SHOT.update(ts=0.0, jpg=None)
     STATE.clear()
-    STATE.update(active=True, phase="running", run_id=None, file_name="", mode="", headed=False,
+    STATE.update(active=True, phase="running", leap_busy=False, run_id=None, file_name="", mode="", headed=False,
                  started=datetime.now().isoformat(timespec="seconds"), finished="", error="",
                  steps=[], parts=[], current=None, log=[], verify=None, retry_run_id=None,
                  decision=None, submit_message="")
@@ -412,30 +412,64 @@ def _upload_and_submit(page, i, path, expected, api_log):
         raise RuntimeError(f"LEAP did not accept the file: {text}")
 
 
+def _queue(text):
+    """Jobs Tracker counters: 'TOTAL JOBS 20 WAITING 5 IN PROGRESS 0 DONE 15 HAD ERRORS 0' -> dict."""
+    out = {}
+    for k, pat in (("total", r"TOTAL JOBS\s+(\d+)"), ("waiting", r"WAITING\s+(\d+)"),
+                   ("running", r"IN PROGRESS\s+(\d+)"), ("done", r"DONE\s+(\d+)"), ("errors", r"HAD ERRORS\s+(\d+)")):
+        m = re.search(pat, text or "", re.I)
+        if m:
+            out[k] = int(m.group(1))
+    return out
+
+
+def _tracker(page, reload=True):
+    if reload:
+        page.goto(BASE + "/jobs-tracker", wait_until="domcontentloaded")
+        _wait(page, 3000)
+    try:
+        return " ".join(page.locator("main").inner_text().split())
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _wait_job(page):
+    """Wait until LEAP's job queue is empty: WAITING 0 and IN PROGRESS 0 on the Jobs Tracker.
+    (9 Dec 2026: the tracker showed 'WAITING 5 IN PROGRESS 0' right after Submit - our job was queued
+    behind others. The old check took that as finished after 5 s and read the report too early.)"""
     _step("job", status="doing", detail="Waiting for LEAP's background job")
     _log("Watching LEAP's Jobs Tracker")
     t0 = time.time()
-    text = ""
-    page.goto(BASE + "/jobs-tracker", wait_until="domcontentloaded")
+    text = _tracker(page)
+    first = _queue(text)
+    _log(f"Jobs Tracker: {text[:200]}")
+    q = first
     while time.time() - t0 < JOB_WAIT:
         if _cancelled():
             raise _Stop()
-        _wait(page, 5000)
-        try:
-            text = " ".join(page.locator("main").inner_text().split())
-        except Exception:  # noqa: BLE001
-            text = ""
-        busy = re.search(r"PENDING|STARTING|RUNNING|PROCESSING|Calculating|Almost done|Initializing", text, re.I)
-        if "No recent background jobs" in text or (text and not busy):
+        busy = q.get("waiting", 0) + q.get("running", 0) if q else \
+            bool(re.search(r"PENDING|WAITING|QUEUED|STARTING|RUNNING|PROCESSING|IN PROGRESS|Calculating|Almost done|Initializing",
+                           text, re.I))
+        # a job just submitted can take a few seconds to show: never call it done in the first 20 s
+        if not busy and time.time() - t0 >= 20:
             break
-        m = re.search(r"(\d+)\s*/\s*(\d+)", text)
-        if m:
-            _step("job", detail=f"{m.group(1)} of {m.group(2)} processed")
-    done = re.search(r"FAILED", text)
-    _step("job", status="error" if done else "done",
-          detail="LEAP reported a FAILED job - the check below shows what went through" if done
-          else f"Done ({int(time.time() - t0)} s)")
+        if q:
+            _step("job", detail=f"LEAP queue: {q.get('waiting', 0)} waiting, {q.get('running', 0)} in progress "
+                                f"({int(time.time() - t0)} s)")
+        _wait(page, 15000)
+        text = _tracker(page)
+        q = _queue(text)
+    else:
+        _step("job", status="error", detail=f"LEAP still busy after {JOB_WAIT // 60} min - the check below shows what "
+                                             "went through; press Check only later for the rest")
+        _log(f"Jobs Tracker still busy after {JOB_WAIT // 60} min: {text[:200]}")
+        STATE["leap_busy"] = True
+        return
+    new_errors = (q.get("errors") or 0) - (first.get("errors") or 0) if q and first else 0
+    failed = new_errors > 0 or (not q and re.search(r"FAILED", text))
+    _step("job", status="error" if failed else "done",
+          detail=(f"LEAP: {new_errors} job(s) HAD ERRORS - see Jobs Tracker / LEAP's result e-mail" if failed else
+                  f"Done ({int(time.time() - t0)} s)"))
     _log(f"Jobs Tracker: {text[:200]}")
 
 
@@ -479,11 +513,20 @@ def _verify(page, run, run_rows, out_dir):
               f"{res['confirmed']} confirmed · {res['missing']} missing · {res['short']} short · {res['extra']} extra")
     _step("verify", status="done" if status == "verified" else "error", detail=detail)
     _log(detail)
-    if res["missing"]:
+    if res["missing"] and STATE["mode"] == "upload":
+        q = _queue(_tracker(page))
+        if q.get("waiting") or q.get("running"):
+            STATE["leap_busy"] = True
+    if res["missing"] and STATE.get("leap_busy"):
+        res["leap_busy"] = True
+        _step("verify", detail=detail + " - LEAP is still processing its queue: press Check only later, "
+                                         "do NOT upload these again yet")
+        _log("LEAP still has jobs waiting - no retry file made; press Check only later")
+    elif res["missing"]:
         STATE["retry_run_id"] = _make_retry(run, run_rows, res)
         res["retry_run_id"] = STATE["retry_run_id"]
     STATE["verify"] = res
-    _save_status(run["id"], status, res)
+    _save_status(run["id"], "processing" if res.get("leap_busy") else status, res)
 
 
 def _make_retry(run, run_rows, res):

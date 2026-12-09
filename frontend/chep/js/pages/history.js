@@ -14,7 +14,7 @@ async function loadRuns() {
             return `<tr><td><input type="checkbox" class="run-tick" value="${r.id}" ${appState.runTicks.has(r.id) ? 'checked' : ''} onchange="tickRun(${r.id}, this.checked)"></td><td>${esc(when(r.created_at))}</td><td class="strong">${esc(r.file_name)}</td>
                 <td>${shortDate(r.doc_date)}</td><td>${esc(s.source || '')}</td><td>${esc((s.sheets || []).join(', '))}</td>
                 <td class="num">${inr(s.invoices || 0, 0)}</td><td class="num">${inr(s.cheps || 0, 0)}</td><td class="num">${inr(s.rows || 0, 0)}</td>
-                <td>${r.leap_status ? `<span class="status-badge ${{ verified: 'active', problems: 'warn', error: 'inactive' }[r.leap_status] || 'muted'}">${esc(leapStatusText(r))}</span>` : '<span class="muted">—</span>'}</td>
+                <td>${r.leap_status ? `<span class="status-badge ${{ verified: 'active', problems: 'warn', error: 'inactive', processing: 'sent' }[r.leap_status] || 'muted'}">${esc(leapStatusText(r))}</span>` : '<span class="muted">—</span>'}</td>
                 <td class="row-actions">
                     <button class="btn btn-outline btn-sm" onclick="downloadRun(${r.id})">Download</button>
                     <button class="btn btn-outline btn-sm" onclick="switchView('leap'); loadLeapPage(${r.id})">LEAP</button>
