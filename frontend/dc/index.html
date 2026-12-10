@@ -36,6 +36,11 @@
                     History
                     <span class="badge secondary" id="hist-n">0</span>
                 </button>
+                <button class="nav-btn" id="nav-items-btn" onclick="switchView('items')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                    Items master
+                    <span class="badge secondary" id="items-n">0</span>
+                </button>
             </nav>
         </header>
 
@@ -62,6 +67,34 @@
             <div class="card">
                 <div class="card-header-flex"><h3 class="card-title">Older DCs from Tally</h3><span class="hint" id="tally-when"></span></div>
                 <div class="table-wrapper"><table class="data-table compact" id="tally-table"></table></div>
+            </div>
+        </section>
+
+        <section class="view-section" id="items-view">
+            <div class="section-header">
+                <div>
+                    <h2>Items master</h2>
+                    <p class="section-desc">The items a DC can carry, kept here so DCs don't depend on Tally. Once the master has items,
+                        the item search on a DC shows only these (this party's first) with their unit and rate. A new item typed on a DC
+                        is added here by itself.</p>
+                </div>
+                <div class="header-actions">
+                    <button class="btn btn-outline" id="btn-mi-hist" onclick="miHistory()">Fill from past DCs</button>
+                    <button class="btn btn-outline" onclick="$('mi-file').click()">Import Excel / CSV</button>
+                    <input type="file" id="mi-file" accept=".xlsx,.xls,.csv" style="display:none" onchange="miImport(this)">
+                    <button class="btn btn-outline" onclick="downloadFile('/api/dc/master/export', this, 'dc-items.csv')">Export CSV</button>
+                    <button class="btn btn-primary" onclick="miEdit()">+ Add item</button>
+                </div>
+            </div>
+            <div class="card">
+                <div class="dc-filter">
+                    <input class="search-box" id="mi-q" placeholder="Search item, party, HSN" oninput="miRender()">
+                    <select id="mi-party" onchange="miRender()"><option value="">All parties</option></select>
+                    <button class="btn btn-sm btn-danger-text" id="mi-del" style="display:none" onclick="miDelete()">Delete selected</button>
+                </div>
+                <div class="table-wrapper"><table class="data-table compact" id="mi-table"></table></div>
+                <p class="hint" id="mi-foot">Import: an Excel or CSV with a header row. Needs an <b>Item</b> (or Part) column; Party, Unit, Rate, HSN
+                    and Description are optional. Items are matched by name: new ones are added, known ones updated where the sheet has a value.</p>
             </div>
         </section>
 
@@ -150,10 +183,28 @@
             </div>
         </div>
     </div>
+    <div class="modal-backdrop" id="mi-modal">
+        <div class="modal-card" style="max-width:560px">
+            <h3 id="mi-title">Add item</h3>
+            <div class="form-group"><label>Item name (as printed on the DC) <span class="required">*</span></label><input id="mi-item"></div>
+            <div class="form-grid-2">
+                <div class="form-group"><label>Party (blank = any)</label><input id="mi-p" list="mi-parties"><datalist id="mi-parties"></datalist></div>
+                <div class="form-group"><label>Unit</label><input id="mi-unit" list="mi-units" oninput="this.value=this.value.toUpperCase()"><datalist id="mi-units"></datalist></div>
+                <div class="form-group"><label>Rate</label><input id="mi-rate" inputmode="decimal"></div>
+                <div class="form-group"><label>HSN/SAC</label><input id="mi-hsn"></div>
+            </div>
+            <div class="form-group"><label>Description (printed under the item)</label><input id="mi-descr"></div>
+            <div class="confirm-modal-actions">
+                <button class="btn btn-outline" onclick="closeModal('mi-modal')">Cancel</button>
+                <button class="btn btn-primary" id="mi-save" onclick="miSave()">Save</button>
+            </div>
+        </div>
+    </div>
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
-    <script src="js/main.js?v=9396e328d9"></script>
+    <script src="js/main.js?v=d0bd389a25"></script>
+    <script src="js/masters.js?v=5541529bb3"></script>
 </body>
 
 </html>

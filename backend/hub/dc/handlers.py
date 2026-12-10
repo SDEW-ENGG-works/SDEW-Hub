@@ -11,8 +11,14 @@
   PUT  /api/dc/notes/<id>       change a DC
   POST /api/dc/notes/<id>/cancel
   GET  /api/dc/notes/<id>/print the Delivery Note page; ?mode=pdf shows it as a PDF, ?mode=print opens the print box
+  GET  /api/dc/master            the item master (+ how often / when each item was last on a DC)
+  POST /api/dc/master            add an item;  PUT /api/dc/master/<id> change it
+  POST /api/dc/master/delete     {ids: [...]} remove items
+  POST /api/dc/master/history    copy the items of past DCs (Tally and hub) into the master
+  POST /api/dc/master/import     {name, data: base64} an Excel / CSV of items
+  GET  /api/dc/master/export     the master as CSV
 """
-from . import Response, route, service
+from . import Response, masters, route, service
 from ..http import ApiError
 
 
@@ -81,3 +87,40 @@ def preview(req):
 @route("DELETE", r"/api/notes/(?P<id>\d+)")
 def delete(req):
     return _err(service.delete, int(req.params["id"]))
+
+
+@route("GET", r"/api/master")
+def master_list(req):
+    return masters.listing()
+
+
+@route("POST", r"/api/master")
+def master_add(req):
+    return _err(masters.save, req.json or {})
+
+
+@route("PUT", r"/api/master/(?P<id>\d+)")
+def master_change(req):
+    return _err(masters.save, req.json or {}, int(req.params["id"]))
+
+
+@route("POST", r"/api/master/delete")
+def master_delete(req):
+    return _err(masters.delete, (req.json or {}).get("ids") or [])
+
+
+@route("POST", r"/api/master/history")
+def master_history(req):
+    return masters.from_history()
+
+
+@route("POST", r"/api/master/import")
+def master_import(req):
+    b = req.json or {}
+    return _err(masters.import_file, b.get("name"), b.get("data"))
+
+
+@route("GET", r"/api/master/export")
+def master_export(req):
+    return Response(masters.export_csv().encode("utf-8-sig"), content_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="dc-items.csv"'})

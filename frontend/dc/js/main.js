@@ -12,7 +12,9 @@ function switchView(v) {
     document.querySelectorAll('.view-section').forEach(s => s.classList.toggle('active', s.id === v + '-view'));
     $('nav-list-btn').classList.toggle('active', v === 'list');
     $('nav-form-btn').classList.toggle('active', v === 'form');
+    $('nav-items-btn').classList.toggle('active', v === 'items');
     if (v === 'list') { history.replaceState(null, '', '#list'); loadList(); }
+    if (v === 'items') { history.replaceState(null, '', '#items'); miLoad(); }
 }
 
 async function loadMeta() {
@@ -202,6 +204,7 @@ function pickItem(k) {
     l.item = x.item;
     if (x.unit) l.unit = x.unit;
     if (x.rate != null) l.rate = x.rate;
+    if (x.hsn) l.hsn = x.hsn;
     if (!l.descr && x.descr) l.descr = x.descr;
     const q = num(l.qty), r = num(l.rate);
     l.amount = q != null && r != null ? Math.round(q * r * 100) / 100 : null;
@@ -304,6 +307,7 @@ function copyTally(vkey) {
     const h = location.hash;
     if (h.startsWith('#dc=')) openDc(+h.slice(4));
     else if (h === '#list') { switchView('list'); }
+    else if (h === '#items') { switchView('items'); }
     else newDc();
     if (h !== '#list') api('/api/dc/list').then(d => { DC.list = DC.list || d; $('hist-n').textContent = d.hub.filter(x => x.status !== 'cancelled').length; }).catch(() => {});
 })();

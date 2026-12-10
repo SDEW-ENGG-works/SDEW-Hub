@@ -104,6 +104,9 @@ def items(q="", party_name="", limit=30):
     words = [w for w in re.split(r"\s+", (q or "").strip().upper()) if w][:6]
     if not words:
         return []
+    from . import masters
+    if masters.count():   # the item master is in use: it is the list
+        return masters.search(words, party_name, limit)
     cond = " AND ".join(["UPPER(item) LIKE ?"] * len(words))
     args = tuple(f"%{w}%" for w in words)
     found = {}
@@ -220,6 +223,8 @@ def save(b, dc_id=None):
         dc_id = cur.lastrowid
         what = "made"
     _remember_party(d)
+    from . import masters
+    masters.remember(d["lines"], d["party"])
     con.commit()
     log("dc", f"DC {what}", f"DC {no} to {d['party']}, Rs {d['amount']:,.2f}")
     return get(dc_id)

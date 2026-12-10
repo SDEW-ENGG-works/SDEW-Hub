@@ -199,6 +199,9 @@ CREATE TABLE IF NOT EXISTS dc_notes(
 CREATE INDEX IF NOT EXISTS ix_dc_notes_date ON dc_notes(dc_date);
 CREATE TABLE IF NOT EXISTS dc_parties(
     name TEXT PRIMARY KEY, address TEXT, gstin TEXT, state TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS dc_items(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT UNIQUE, party TEXT, unit TEXT, rate REAL, hsn TEXT, descr TEXT,
+    source TEXT, updated_by TEXT, updated_at TEXT);
 -- Shirdi Sai Engineering Works (ssew/): its DCs to SDEW and the tax invoice every 10 days; numbers per financial year
 CREATE TABLE IF NOT EXISTS ss_dcs(
     id INTEGER PRIMARY KEY AUTOINCREMENT, dc_no INTEGER, fy TEXT, dc_date TEXT, vehicle_no TEXT, note TEXT,
