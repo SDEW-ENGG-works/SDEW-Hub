@@ -73,10 +73,13 @@ def party(name):
     ensure()
     name = (name or "").strip()
     p = one("SELECT * FROM dc_parties WHERE name=?", (name,)) or {}
-    if not p.get("gstin"):
-        g = one("SELECT gstin FROM gp_tally_ledgers WHERE name=? AND gstin<>'' LIMIT 1", (name,))
+    if not p.get("gstin") or not p.get("address"):
+        # what the hub hasn't been told comes from the party's Tally ledger (GSTIN, mailing address)
+        g = one("SELECT gstin, address FROM gp_tally_ledgers WHERE name=? "
+                "ORDER BY (address IS NOT NULL AND address<>'') DESC, (gstin<>'') DESC LIMIT 1", (name,))
         if g:
-            p["gstin"] = g["gstin"]
+            p["gstin"] = p.get("gstin") or g["gstin"] or ""
+            p["address"] = p.get("address") or g["address"] or ""
     gst = p.get("gstin") or ""
     state = p.get("state") or next((s for s, c in STATE_CODES.items() if gst[:2] == c), "") or "Tamil Nadu"
     items = {}
@@ -394,6 +397,11 @@ def print_html(d, preview=False, mode=""):  # noqa: C901
     state = (d.get("state") or "").strip()   # blank for a party outside India: no State line
     code = STATE_CODES.get(state, "")
     gst_row = f'<tr><td class="k">GSTIN/UIN</td><td>: {e(d["gstin"])}</td></tr>' if d.get("gstin") else ""
+    if not (d.get("address") or "").strip() and d.get("party"):
+        try:   # a DC saved without an address: print the one Tally / the hub has for the party now
+            d = dict(d, address=party(d["party"]).get("address") or "")
+        except Exception:
+            pass
     party_block = (f'<b>{e(d["party"])}</b><br>{br(d["address"])}<table class="kv">{gst_row}'
                    + (f'<tr><td class="k">State Name</td><td>: {e(state)}{", Code : " + code if code else ""}</td></tr>' if state else '') + '</table>')
     units = {ln["unit"] for ln in d["lines"]}

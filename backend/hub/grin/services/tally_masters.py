@@ -56,7 +56,9 @@ def _collection(cid, typ, fetch, company, as_on=None):
 # Each kind: the full field list first, then a shorter one for older Tally releases that refuse a field.
 FETCH = {
     "groups": ("Group", ["Name, Parent, IsRevenue, AffectsGrossProfit, IsDeemedPositive", "Name, Parent"]),
-    "ledgers": ("Ledger", ["Name, Parent, OpeningBalance, ClosingBalance, PartyGSTIN, IsBillWiseOn",
+    "ledgers": ("Ledger", ["Name, Parent, OpeningBalance, ClosingBalance, PartyGSTIN, IsBillWiseOn, Address, "
+                           "LedMailingDetails",
+                           "Name, Parent, OpeningBalance, ClosingBalance, PartyGSTIN, IsBillWiseOn",
                            "Name, Parent, OpeningBalance, ClosingBalance"]),
     "stock": ("StockItem", ["Name, Parent, BaseUnits, ClosingBalance, ClosingValue",
                             "Name, ClosingBalance, ClosingValue"]),
@@ -105,6 +107,17 @@ def _name(el):
     if not n:
         n = _t(el, "NAME") or (el.findtext("NAME.LIST/NAME") or "").strip()
     return n.strip()
+
+
+def _address(le):
+    """The ledger's mailing address as lines. TallyPrime 3+ keeps it in LEDMAILINGDETAILS.LIST (one per date of
+    change, the last is current); older releases in ADDRESS.LIST on the ledger itself."""
+    blocks = [m.find("ADDRESS.LIST") for m in le.findall("LEDMAILINGDETAILS.LIST")]
+    blocks = [b for b in blocks if b is not None] or [b for b in le.findall("ADDRESS.LIST")]
+    if not blocks:
+        return ""
+    lines = [(a.text or "").strip() for a in blocks[-1].findall("ADDRESS")]
+    return "\n".join(x for x in lines if x)
 
 
 def _yes(el, tag):
@@ -164,7 +177,7 @@ def parse(kind, text):
         for le in root.iter("LEDGER"):
             n = _name(le)
             if n:
-                out.append(dict(name=n, parent=_t(le, "PARENT"), gstin=_t(le, "PARTYGSTIN"),
+                out.append(dict(name=n, parent=_t(le, "PARENT"), gstin=_t(le, "PARTYGSTIN"), address=_address(le),
                                 bill_wise=_yes(le, "ISBILLWISEON"),
                                 opening=amount(_t(le, "OPENINGBALANCE")), opening_raw=_t(le, "OPENINGBALANCE"),
                                 balance=amount(_t(le, "CLOSINGBALANCE")), raw=_t(le, "CLOSINGBALANCE")))
@@ -196,9 +209,9 @@ def store(kind, items, company, as_on=None):
     elif kind == "ledgers":
         con.execute("DELETE FROM gp_tally_ledgers WHERE company=?", (company,))
         con.executemany("INSERT INTO gp_tally_ledgers(company, name, parent, gstin, bill_wise, opening, opening_raw, "
-                        "pulled_at) VALUES(?,?,?,?,?,?,?,?)",
+                        "pulled_at, address) VALUES(?,?,?,?,?,?,?,?,?)",
                         [(company, x["name"], x["parent"], x["gstin"], x["bill_wise"], str(x["opening"]),
-                          x["opening_raw"], now) for x in items])
+                          x["opening_raw"], now, x.get("address") or "") for x in items])
         con.execute("DELETE FROM gp_tally_balances WHERE company=? AND as_on=?", (company, as_on))
         con.executemany("INSERT INTO gp_tally_balances(company, as_on, ledger, balance, raw, pulled_at) "
                         "VALUES(?,?,?,?,?,?)",
