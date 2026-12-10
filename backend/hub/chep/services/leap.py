@@ -460,7 +460,7 @@ def _wait_job(page):
         text = _tracker(page)
         q = _queue(text)
     else:
-        _step("job", status="error", detail=f"LEAP still busy after {JOB_WAIT // 60} min - the check below shows what "
+        _step("job", status="waiting", detail=f"LEAP still busy after {JOB_WAIT // 60} min - the check below shows what "
                                              "went through; press Check only later for the rest")
         _log(f"Jobs Tracker still busy after {JOB_WAIT // 60} min: {text[:200]}")
         STATE["leap_busy"] = True
@@ -513,6 +513,14 @@ def _verify(page, run, run_rows, out_dir):
               f"{res['confirmed']} confirmed · {res['missing']} missing · {res['short']} short · {res['extra']} extra")
     _step("verify", status="done" if status == "verified" else "error", detail=detail)
     _log(detail)
+    job = next((x for x in STATE["steps"] if x["key"] == "job"), None)
+    if job and job["status"] == "waiting":
+        # the Jobs Tracker timed out; the report decides whether our transfer went through
+        if status == "verified":
+            _step("job", status="done", detail="Done - LEAP's queue was still busy with other jobs, "
+                                               "but every invoice is in the report")
+        else:
+            _step("job", status="error")
     if res["missing"] and STATE["mode"] == "upload":
         q = _queue(_tracker(page))
         if q.get("waiting") or q.get("running"):
