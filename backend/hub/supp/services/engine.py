@@ -8,6 +8,8 @@ For every Tally sales line of a TAFE plant:
     (Gross + Pkg.Charges + Freight); manual overrides from Settings win.
  4. Diff = Reversed - Existing (or Reversed - billed Rate), Basic Value = Diff x Billed Qty.
  5. Lines go to: Bill / GRN pending / old-date invoice / Excluded (with the reason).
+ 6. Lines already on a supplementary bill sent to TAFE (Mark as billed, table supp_billed) go to
+    "Already billed", so a new Sales Register that overlaps an earlier one never bills them twice.
 """
 import json
 import re
@@ -63,6 +65,10 @@ def run(params=None):
         if to:
             r["tally_part"], r["part"] = r["part"], to
     rate_pending = {str(x).strip() for x in s.get("rate_pending_pos", []) if str(x).strip()}
+    try:
+        billed_before = {(b["voucher"], b["part"], b["seq"]): b for b in rows("SELECT * FROM supp_billed")}
+    except Exception:  # noqa: BLE001
+        billed_before = {}
     grns = rows("SELECT * FROM grin_lines ORDER BY grin_no, line_no")
     xl = {(r["voucher"], r["part"], r["seq"]): r for r in rows("SELECT * FROM grn_sheet")}
     po_items = defaultdict(dict)
@@ -286,9 +292,14 @@ def run(params=None):
             if rp:
                 cat, reason = "Rate pending", f"PO {rp}: revised rate not received from TAFE" + ("" if grn else "; no GRN yet")
                 new = diff = None
+        src_part = r.get("tally_part") or r["part"]          # the sales line's own key (Tally part number)
+        sb = billed_before.get((r["voucher"], src_part, r["seq"]))
+        if sb and cat != "Excluded":
+            cat, reason = "Already billed", (f"On supplementary bill {sb['ref'] or ''}"
+                                             + (f" of {_dmy(sb['bill_date'])}" if sb.get("bill_date") else "")).strip()
         # a value is only shown for lines that can still be claimed (Bill, GRN pending, old-date invoices)
-        value = round(diff * r["qty"], 2) if diff is not None and cat != "Excluded" else None
-        out.append(dict(plant=p["code"], cat=cat, reason=reason, voucher=r["voucher"], inv_date=r["inv_date"],
+        value = round(diff * r["qty"], 2) if diff is not None and cat not in ("Excluded", "Already billed") else None
+        out.append(dict(plant=p["code"], cat=cat, reason=reason, voucher=r["voucher"], seq=r["seq"], src_part=src_part, inv_date=r["inv_date"],
                         party=r["party"], order_no=on, po_no=po, order_due=r["order_due"], part=part,
                         descr=(it["descr"] if it else r["descr"]) or r["descr"], hsn=r["hsn"], gst=r["gst"],
                         qty=r["qty"], rate=rate, old_rate=old, new_rate=new, diff=diff, value=value,

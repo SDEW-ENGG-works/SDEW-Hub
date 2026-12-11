@@ -60,6 +60,10 @@ CREATE TABLE IF NOT EXISTS run_lines(
     rate REAL, old_rate REAL, new_rate REAL, diff REAL, value REAL, grn_no TEXT, grn_date TEXT,
     status TEXT, notes TEXT, old_src TEXT);
 CREATE INDEX IF NOT EXISTS ix_run_lines ON run_lines(run_id, plant, cat);
+-- sales lines already claimed on a supplementary bill sent to TAFE ("Mark as billed"): later runs skip them
+CREATE TABLE IF NOT EXISTS supp_billed(
+    voucher TEXT, part TEXT, seq INTEGER, plant TEXT, ref TEXT, bill_date TEXT, run_id INTEGER, value REAL,
+    marked_by TEXT, marked_at TEXT, PRIMARY KEY(voucher, part, seq));
 CREATE INDEX IF NOT EXISTS ix_run_lines_voucher ON run_lines(voucher);
 CREATE INDEX IF NOT EXISTS ix_grin_inv ON grin_lines(invoice_no);
 CREATE INDEX IF NOT EXISTS ix_sales_part ON sales_lines(part);
@@ -347,6 +351,7 @@ CREATE TABLE IF NOT EXISTS wipe_rows(
 MIGRATIONS = [
     ("po_items", "hsn", "TEXT"), ("po_items", "gst", "REAL"),
     ("gp_tally_ledgers", "address", "TEXT"),
+    ("run_lines", "seq", "INTEGER"), ("run_lines", "src_part", "TEXT"),
     ("dc_notes", "currency", "TEXT"),
     ("po_headers", "source", "TEXT"),
     ("gp_tally_vouchers", "dr_no", "TEXT"),

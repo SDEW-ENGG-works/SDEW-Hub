@@ -76,6 +76,14 @@
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                         Download Excel
                     </button>
+                    <button class="btn btn-outline" id="btn-new-register" onclick="newRegister()" title="Clear the old Sales Register, take the latest POs from the PO master, then upload the new register">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+                        New register
+                    </button>
+                    <button class="btn btn-secondary" id="btn-mark" onclick="openMark()" disabled title="Record this bill as sent to TAFE, so its lines are never billed again">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        Mark as billed
+                    </button>
                     <button class="btn btn-primary" id="btn-run" onclick="runBill()">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
                         Calculate bill
@@ -112,6 +120,12 @@
                     <span id="bill-total-text"></span>
                     <div class="pager" id="bill-pager"></div>
                 </div>
+            </div>
+
+            <div class="card" id="marked-card" style="display:none;">
+                <div class="card-title">Bills already sent to TAFE <span class="stat-sub">- their lines are skipped ("Already billed") in every new calculation</span></div>
+                <div class="table-wrapper"><table class="data-table"><thead><tr><th>Bill no / reference</th><th>Bill date</th><th>Plants</th>
+                    <th class="num">Lines</th><th class="num">Basic value</th><th>Marked</th><th></th></tr></thead><tbody id="marked-tbody"></tbody></table></div>
             </div>
 
             <div class="card" id="missing-po-card" style="display:none;">
@@ -385,6 +399,25 @@
         </div>
     </div>
 
+    <div class="modal-backdrop" id="mark-modal" onclick="if (event.target === this) closeModal('mark-modal')">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3>Mark as billed</h3>
+                <button class="close-btn" onclick="closeModal('mark-modal')">&times;</button>
+            </div>
+            <p class="section-desc">The bill lines of this calculation are recorded as sent to TAFE. Later calculations show them under
+                "Already billed" and don't bill them again, even if a new Sales Register has the same invoices.</p>
+            <div class="form-group"><label>Bill number / reference *</label><input id="mark-ref" placeholder="e.g. SB-12/26-27"></div>
+            <div class="form-group"><label>Bill date</label><input id="mark-date" type="date"></div>
+            <div class="form-group"><label>Plants</label><div class="chip-list" id="mark-plants"></div></div>
+            <p class="stat-sub" id="mark-sum"></p>
+            <div class="confirm-modal-actions">
+                <button class="btn btn-outline" onclick="closeModal('mark-modal')">Cancel</button>
+                <button class="btn btn-primary" id="mark-save" onclick="saveMark()">Mark as billed</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Confirm modal -->
     <div class="modal-backdrop" id="confirm-modal">
         <div class="modal-card confirm-modal-card">
@@ -401,7 +434,7 @@
     <div id="toast-container"></div>
 
     <script src="js/core/utils.js?v=693527134b"></script>
-    <script src="js/pages/bill.js?v=ab682b94bf"></script>
+    <script src="js/pages/bill.js?v=604c7e4654"></script>
     <script src="js/pages/uploads.js?v=8843e794ff"></script>
     <script src="js/pages/pos.js?v=daae86bbe6"></script>
     <script src="js/pages/grin.js?v=b2860316b1"></script>

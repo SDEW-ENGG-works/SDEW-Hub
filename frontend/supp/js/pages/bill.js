@@ -6,6 +6,8 @@ function renderBillSummary() {
     const set = (id, v) => { document.getElementById(id).textContent = v; };
     document.getElementById('btn-export').disabled = !run;
     document.getElementById('btn-export-pending').disabled = !run;
+    document.getElementById('btn-mark').disabled = !(s && s.total.bill_lines);
+    loadMarked();
     if (!s) {
         ['st-basic', 'st-gst', 'st-total', 'st-lines'].forEach(id => set(id, '—'));
         document.getElementById('bill-plant-pills').innerHTML = '';
@@ -126,4 +128,81 @@ async function downloadPending() {
     } finally {
         setBusy(btn, false);
     }
+}
+
+
+// ---------- Mark as billed (lines on a bill sent to TAFE are skipped by later calculations) ----------
+async function loadMarked() {
+    let list = [];
+    try { list = await api('/api/supp/bill/marked'); } catch (e) { return; }
+    document.getElementById('marked-card').style.display = list.length ? '' : 'none';
+    document.getElementById('marked-tbody').innerHTML = list.map(m => `<tr>
+        <td><b>${esc(m.ref)}</b></td><td>${dmy(m.bill_date)}</td><td>${esc(m.plants || '')}</td>
+        <td class="num">${inr(m.lines, 0)}</td><td class="num">${rupees(m.value)}</td>
+        <td class="stat-sub">${esc(m.marked_by || '')} ${esc(when(m.marked_at))}</td>
+        <td><button class="btn btn-sm btn-outline" onclick="unmarkBill('${esc(m.ref).replace(/'/g, "\\'")}')">Undo</button></td></tr>`).join('');
+}
+
+function openMark() {
+    const s = appState.run && appState.run.summary;
+    if (!s) return;
+    const plants = s.plants.filter(p => p.bill_lines > 0);
+    document.getElementById('mark-ref').value = '';
+    document.getElementById('mark-date').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('mark-plants').innerHTML = plants.map(p => `<label class="chip"><input type="checkbox" class="mark-pl" value="${esc(p.plant)}" checked onchange="markSum()">
+        <b>${esc(p.plant)}</b> · ${inr(p.bill_lines, 0)} lines · ${rupees(p.bill_value)}</label>`).join('');
+    markSum();
+    openModal('mark-modal');
+}
+
+function markSum() {
+    const s = appState.run.summary, on = [...document.querySelectorAll('.mark-pl:checked')].map(x => x.value);
+    const ps = s.plants.filter(p => on.includes(p.plant));
+    document.getElementById('mark-sum').textContent =
+        `${inr(ps.reduce((a, p) => a + p.bill_lines, 0), 0)} lines, basic value ${rupees(ps.reduce((a, p) => a + p.bill_value, 0))}`;
+}
+
+async function saveMark() {
+    const ref = document.getElementById('mark-ref').value.trim();
+    if (!ref) return showToast('Give the bill number / reference', 'danger');
+    const plants = [...document.querySelectorAll('.mark-pl:checked')].map(x => x.value);
+    if (!plants.length) return showToast('Pick at least one plant', 'danger');
+    const btn = document.getElementById('mark-save');
+    setBusy(btn, true, 'Saving…');
+    try {
+        const r = await api(`/api/supp/bill/mark?run=${appState.run.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ref, bill_date: document.getElementById('mark-date').value, plants }) });
+        closeModal('mark-modal');
+        showToast(`Bill ${r.ref}: ${inr(r.lines, 0)} lines (${rupees(r.value)}) marked as billed. Recalculating…`, 'success', 6000);
+        await runBill();
+    } catch (e) { showToast(e.message, 'danger', 6000); }
+    finally { setBusy(btn, false); }
+}
+
+async function unmarkBill(ref) {
+    if (!(await confirmBox('Undo this bill?', `Bill ${ref} will no longer count as sent: its lines can be billed again in the next calculation.`))) return;
+    try {
+        await api('/api/supp/bill/unmark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref }) });
+        showToast(`Bill ${ref} undone. Recalculating…`, 'success');
+        await runBill();
+    } catch (e) { showToast(e.message, 'danger'); }
+}
+
+// ---------- New register: clear the old Sales Register, take the latest POs from the PO master ----------
+async function newRegister() {
+    const c = appState.counts || {};
+    if (!(await confirmBox('Start with a new Sales Register?',
+        `The current Sales Register${c.sales ? ` (${inr(c.sales, 0)} lines)` : ''} is cleared and the latest TAFE PO rates from the PO master are taken in. ` +
+        'POs, GRINs, Settings and the bills already marked as sent are kept. Then upload the new register on Uploads and press Calculate bill.'))) return;
+    const btn = document.getElementById('btn-new-register');
+    setBusy(btn, true, 'Refreshing…');
+    try {
+        const r = await api('/api/supp/bill/new-register', { method: 'POST' });
+        const p = r.published || {};
+        showToast(`${inr(r.cleared, 0)} old sales lines cleared. PO master (${inr(r.master_pos, 0)} POs${r.master_fetched ? ', read from TAFE ' + when(r.master_fetched) : ''}): ` +
+            (p.error ? 'could not publish - ' + p.error : `${inr(p.parts_new || 0, 0)} parts added, ${inr(p.parts_revised || 0, 0)} new rates`) + '. Now upload the new register.', 'success', 9000);
+        await refreshBootstrap();
+        switchView('uploads');
+    } catch (e) { showToast(e.message, 'danger', 6000); }
+    finally { setBusy(btn, false); }
 }
