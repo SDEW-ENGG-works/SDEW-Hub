@@ -132,7 +132,7 @@ VOUCHER_UDF = [   # (tag, DESC, INDEX, role)
     ("UDF:NOOFPICESDURGA", "noofpicesdurga", 8773, "pieces"),  # NO OF PICES
     ("UDF:NOOFPACKSDURGA", "noofpacksdurga", 8774, "packages"),  # NO OF PACKAGES
     ("UDF:TOTALNOSDURGA", "totalnosdurga", 8775, "qty"),       # TOTAL NOS
-    ("UDF:APPUNIQUEID", "AppUniqueID", 25452, "appid"),        # TAFE Key ID
+    # no UDF:APPUNIQUEID (TAFE Key ID): Tally makes it with the e-invoice; the hub's copy caused errors at TAFE (Dec 2026)
     ("UDF:TAFPONO", "TAFPONO", 25462, "po"),                   # PO NUMBER
 ]
 ITEM_UDF = [
@@ -1283,12 +1283,6 @@ def _udf(tag, desc, index, val):
             f'<{tag} DESC="`{desc}`">{_x(val)}</{tag}></{tag}.LIST>\n')
 
 
-def tafe_key(po_no, inv_no, inv_date):
-    """TAFE Key ID as the office's TDL writes it: "DS1615$1030000676$156212627$14112026"."""
-    y, m, dd = inv_date.split("-")
-    return f'"{VENDOR_CODE}${po_no}${re.sub(r"[^0-9]", "", inv_no or "")}${dd}{m}{y}"'
-
-
 def voucher_xml(d, cfg=None):
     cfg = cfg or config()
     pl = plant_cfg(cfg, d["plant"])
@@ -1304,7 +1298,6 @@ def voucher_xml(d, cfg=None):
     vals = dict(po=d["po_no"], pieces=_num(d["pieces"]), packages=_num(d["packages"]), qty=_num(d["qty"]),
                 title=(d.get("title") if d.get("title") is not None else DEFAULT_TITLE),
                 durgaparty=pl.get("durgaparty") or "",
-                appid="" if pl.get("other") else tafe_key(d["po_no"], d["inv_no"], d["inv_date"]),
                 rate=f"{d['rate']:.2f}", part=d["part"])
     udf = "".join(_udf(t, ds, ix, vals[r]) for t, ds, ix, r in VOUCHER_UDF if vals.get(r) not in (None, ""))
     vals["qty"] = _num(total_qty(d))
