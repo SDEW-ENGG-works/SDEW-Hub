@@ -211,6 +211,8 @@ def save(b, dc_id=None):
             raise ValueError(f"DC {old['dc_no']} is cancelled")
         con.execute(f"UPDATE dc_notes SET {', '.join(c + '=?' for c in cols)}, updated_by=?, updated_at=? WHERE id=?",
                     vals + [_user(), _now(), dc_id])
+        if old.get("tally_status") == "sent":
+            con.execute("UPDATE dc_notes SET tally_status='changed' WHERE id=?", (dc_id,))   # to be sent again (Alter)
         no = old["dc_no"]
         what = "changed"
     else:
@@ -298,8 +300,10 @@ def listing(q="", limit=300):
         for ln in rows(f"SELECT vkey, item, qty, unit, rate, amount FROM tally_dc_lines WHERE vkey IN "
                        f"({','.join('?' * len(part))}) ORDER BY vkey, seq", tuple(part)):
             lines.setdefault(ln["vkey"], []).append(ln)
+    mine = {str(r["dc_no"]) for r in rows("SELECT dc_no FROM dc_notes")}
     for t in tally:
         t["lines"] = lines.get(t["vkey"], [])
+        t["from_hub"] = t["vno"] in mine
     s = one("SELECT COUNT(*) n, MAX(dc_date) last FROM dc_notes WHERE status<>'cancelled'") or {}
     t = one("SELECT COUNT(*) n, MAX(vdate) last, MAX(pulled_at) pulled FROM tally_dc") or {}
     return dict(hub=hub, tally=tally, summary=dict(hub=s, tally=t, last_tally_no=last_tally_no(), next_no=next_no()))

@@ -72,22 +72,23 @@ function renderList() {
         ['Last DC in Tally', s.last_tally_no || '-']].map(([k, v]) => `<div class="dc-stat"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
     const items = ls => ls.map(l => `<div>${esc(l.item)} <b>${qty(l.qty)} ${esc(l.unit || '')}</b>${l.rate != null ? ` <span class="hint">@ ${l.rate}</span>` : ''}</div>`).join('');
     $('hub-table').innerHTML = `<thead><tr><th>DC No</th><th>Date</th><th>Party</th><th>Vehicle</th><th>Items</th><th class="r">Qty</th><th class="r">Amount</th>
-        <th>Made by</th><th></th></tr></thead><tbody>` + (hub.map(d => `<tr class="click ${d.status === 'cancelled' ? 'cx' : ''}" onclick="openDc(${d.id})">
+        <th>Made by</th><th>Tally</th><th></th></tr></thead><tbody>` + (hub.map(d => `<tr class="click ${d.status === 'cancelled' ? 'cx' : ''}" onclick="openDc(${d.id})">
         <td><b>${d.dc_no}</b></td><td style="white-space:nowrap">${dmy(d.dc_date)}</td><td>${esc(d.party)}</td><td>${esc(d.vehicle_no || '')}</td>
         <td class="dc-items">${items(d.lines)}</td><td class="r">${oneUnit(d.lines)}</td><td class="r">${money(d.amount, d.currency)}</td>
         <td class="hint">${esc(d.created_by || '')}<div>${esc(when(d.created_at))}</div></td>
+        <td>${d.tally_status === 'sent' || (d.status === 'cancelled' && d.tally_status === 'cancelled') ? '<span class="dc-b tally">In Tally</span>' : d.status === 'cancelled' && !d.tally_status ? '' : `<span class="dc-b warn" title="${esc(d.tally_msg || '')}">${d.tally_status === 'changed' ? 'Changed' : 'Not sent'}</span>`}</td>
         <td class="dc-act" onclick="event.stopPropagation()">${d.status === 'cancelled'
             ? `<span class="dc-b cancelled" title="${esc(d.cancel_reason || '')}">Cancelled</span>`
             : `<button class="btn btn-sm btn-outline" onclick="previewDc(${d.id})">Preview</button>
                <button class="btn btn-sm btn-outline" onclick="printDc(${d.id})">Print</button>`}
             <button class="btn btn-sm btn-danger-text" onclick="openDc(${d.id}).then(deleteDc)">Delete</button></td></tr>`).join('')
-        || `<tr><td colspan="9" class="muted-cell">${DC.list.hub.length ? 'No DC in these dates.' : 'No DC made in the hub yet - make one on New DC.'}</td></tr>`) + '</tbody>';
+        || `<tr><td colspan="10" class="muted-cell">${DC.list.hub.length ? 'No DC in these dates.' : 'No DC made in the hub yet - make one on New DC.'}</td></tr>`) + '</tbody>';
     $('hub-foot').textContent = hub.length ? `${hub.length} DC${hub.length > 1 ? 's' : ''}${from || to ? ` from ${from ? dmy(from) : 'the start'} to ${to ? dmy(to) : 'today'}` : ''}` : '';
     $('tally-when').textContent = s.tally.pulled ? 'Pulled ' + when(s.tally.pulled) : '';
     const tally = DC.list.tally.filter(d => inDates(d.vdate));
     $('tally-table').innerHTML = `<thead><tr><th>DC No</th><th>Date</th><th>Party</th><th>Items</th><th class="r">Qty</th><th class="r">Amount</th><th></th></tr></thead><tbody>`
         + (tally.map(d => `<tr class="${d.cancelled ? 'cx' : ''}">
-        <td><b>${esc(d.vno)}</b></td><td>${dmy(d.vdate)}</td><td>${esc(d.party)}</td><td class="dc-items">${items(d.lines)}</td>
+        <td><b>${esc(d.vno)}</b>${d.from_hub ? ' <span class="dc-b tally" title="Made in the hub and sent to Tally">hub</span>' : ''}</td><td>${dmy(d.vdate)}</td><td>${esc(d.party)}</td><td class="dc-items">${items(d.lines)}</td>
         <td class="r">${oneUnit(d.lines)}</td><td class="r">${rupees(d.amount)}</td>
         <td><button class="btn btn-sm btn-outline" title="Make a new DC with the same party and items" onclick="copyTally('${esc(d.vkey)}')">Copy to new</button></td></tr>`).join('')
         || '<tr><td colspan="7" class="muted-cell">No Tally DC in these dates.</td></tr>') + '</tbody>';
@@ -108,6 +109,7 @@ async function newDc(prefill) {
     if (!DC.meta) await loadMeta();
     DC.cur = null; DC.party = null;
     $('form-title').textContent = 'New DC';
+    tallyBadge(null);
     $('f-no').value = DC.meta.next_no + ' (given when saved)';
     ['btn-print', 'btn-cancel-dc', 'btn-delete-dc'].forEach(b => $(b).style.display = 'none');
     $('btn-save').style.display = ''; $('btn-save').textContent = 'Save DC'; $('btn-preview').style.display = '';
@@ -127,6 +129,7 @@ async function openDc(id) {
         : `Made by ${d.created_by || '-'} ${when(d.created_at)}${d.updated_at ? ', changed ' + when(d.updated_at) : ''}. Change anything and press Save.`;
     $('f-no').value = d.dc_no;
     fill(d);
+    tallyBadge(d);
     const live = d.status !== 'cancelled';
     $('btn-print').style.display = live ? '' : 'none';
     $('btn-cancel-dc').style.display = live ? '' : 'none';
@@ -243,14 +246,27 @@ function body() {
 
 async function saveDc() {
     const btn = $('btn-save');
-    setBusy(btn, true, 'Saving...');
     let d;
+    if (!DC.cur) {
+        // the number: Tally's real last DC + 1 (someone may have typed a DC in Tally just now)
+        setBusy(btn, true, 'Reading Tally...');
+        try { await pullLastNo(); }
+        catch (e) {
+            setBusy(btn, false);
+            $('confirm-reason').style.display = 'none'; $('confirm-yes').textContent = 'Save anyway';
+            if (!await confirmBox('Tally could not be read', e.message + ' The DC number comes from the last pull, so check it is not used in Tally. Save anyway?')) return;
+        }
+    }
+    setBusy(btn, true, 'Saving...');
     try {
         d = DC.cur ? await apiJson('/api/dc/notes/' + DC.cur.id, 'PUT', body()) : await apiJson('/api/dc/notes', 'POST', body());
     } catch (e) { setBusy(btn, false); return showToast(e.message, 'danger', 7000); }
     setBusy(btn, false);
     showToast(`DC ${d.dc_no} saved` + (d.warnings.length ? ' - ' + d.warnings[0] : ''), d.warnings.length ? 'warning' : 'success', 6000);
     DC.meta = null; await loadMeta();
+    setBusy(btn, true, 'Sending to Tally...');
+    await pushDc(d.id);
+    setBusy(btn, false);
     await openDc(d.id);
 }
 
@@ -279,6 +295,10 @@ async function deleteDc() {
     if (!DC.cur) return;
     $('confirm-reason').style.display = 'none'; $('confirm-yes').textContent = 'Yes, delete it';
     if (!await confirmBox(`Delete DC ${DC.cur.dc_no}?`, 'It is removed for good, not kept as cancelled. Use Cancel DC instead if it was already sent with the material.')) return;
+    if (['sent', 'changed', 'cancelled'].includes(DC.cur.tally_status) && !await pushDc(DC.cur.id, 'Delete')) {
+        $('confirm-reason').style.display = 'none'; $('confirm-yes').textContent = 'Delete here only';
+        if (!await confirmBox(`DC ${DC.cur.dc_no} is still in Tally`, 'It could not be deleted in Tally. Delete it here only (and delete it in Tally yourself)?')) return;
+    }
     try { await api('/api/dc/notes/' + DC.cur.id, { method: 'DELETE' }); } catch (e) { return showToast(e.message, 'danger'); }
     showToast(`DC ${DC.cur.dc_no} deleted`, 'success');
     DC.cur = null; DC.meta = null; await loadMeta();
@@ -293,6 +313,7 @@ async function cancelDc() {
     try { await apiJson(`/api/dc/notes/${DC.cur.id}/cancel`, 'POST', { reason: $('confirm-reason').value }); }
     catch (e) { return showToast(e.message, 'danger'); }
     showToast(`DC ${DC.cur.dc_no} cancelled`, 'success');
+    if (['sent', 'changed'].includes(DC.cur.tally_status)) await pushDc(DC.cur.id, 'Cancel');
     openDc(DC.cur.id);
 }
 

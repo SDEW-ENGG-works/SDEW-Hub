@@ -22,6 +22,7 @@
 .dc-b.saved { background: #dcfce7; color: #166534; }
 .dc-b.cancelled { background: #fee2e2; color: #991b1b; }
 .dc-b.tally { background: #e0e7ff; color: #3730a3; }
+.dc-b.warn { background: #fef3c7; color: #92400e; }
 tr.cx td { color: #94a3b8; text-decoration: line-through; }
 .dc-items { font-size: .8rem; color: var(--muted, #475569); max-width: 420px; }
 .data-table tr.click { cursor: pointer; }

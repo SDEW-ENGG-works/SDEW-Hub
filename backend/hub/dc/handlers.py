@@ -17,8 +17,18 @@
   POST /api/dc/master/history    copy the items of past DCs (Tally and hub) into the master
   POST /api/dc/master/import     {name, data: base64} an Excel / CSV of items
   GET  /api/dc/master/export     the master as CSV
+  POST /api/dc/tally             (PC hub) post XML to Tally; the website uses the Tally bridge instead
+  GET  /api/dc/tally/pull-plan   requests for the last month's Delivery Notes (the true last DC number)
+  POST /api/dc/tally/pull-save   {from, to, text|gz} Tally's answer to one of them
+  POST /api/dc/tally/template    {text|gz} one real Delivery Note in full: the format the hub copies
+  GET  /api/dc/notes/<id>/tally?action=   the DC as a Tally import (Create / Alter / Cancel / Delete)
+  POST /api/dc/notes/<id>/tally-result    {action, text|gz} Tally's answer
+  POST /api/dc/notes/<id>/tally-items     {items: [...]} create these stock items in Tally
 """
-from . import Response, masters, route, service
+import base64
+import gzip
+
+from . import Response, masters, route, service, tally
 from ..http import ApiError
 
 
@@ -124,3 +134,59 @@ def master_import(req):
 def master_export(req):
     return Response(masters.export_csv().encode("utf-8-sig"), content_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="dc-items.csv"'})
+
+
+# ---------------------------------------------------------------- Tally: pull the last number, push the DC
+def _text(b):
+    text = b.get("text") or ""
+    if b.get("gz"):
+        text = gzip.decompress(base64.b64decode(b["gz"])).decode("utf-8", errors="replace")
+    return text
+
+
+@route("POST", r"/api/tally")
+def tally_proxy(req):
+    from .. import config as hubconfig
+    if hubconfig.ON_VERCEL:
+        raise ApiError("On the website Tally is reached through the Tally bridge of your computer")
+    from ..grin.services import tally as gt
+    from ..grin.services.defaults import load_settings
+    try:
+        return dict(text=gt.post(load_settings()["tally_url"], (req.json or {}).get("xml") or "", timeout=120))
+    except Exception as e:  # noqa: BLE001
+        raise ApiError(f"Tally is not answering: {e}")
+
+
+@route("GET", r"/api/tally/pull-plan")
+def tally_pull_plan(req):
+    return dict(chunks=tally.pull_plan())
+
+
+@route("POST", r"/api/tally/pull-save")
+def tally_pull_save(req):
+    b = req.json or {}
+    r = tally.pull_save(_text(b), b.get("from") or "", b.get("to") or "")
+    if r.get("ok"):
+        r.update(last=service.last_tally_no(), next=service.next_no())
+    return r
+
+
+@route("POST", r"/api/tally/template")
+def tally_template(req):
+    return _err(tally.learn_template, _text(req.json or {}))
+
+
+@route("GET", r"/api/notes/(?P<id>\d+)/tally")
+def tally_xml(req):
+    return _err(tally.push_xml, int(req.params["id"]), req.arg("action") or "")
+
+
+@route("POST", r"/api/notes/(?P<id>\d+)/tally-result")
+def tally_result(req):
+    b = req.json or {}
+    return _err(tally.push_result, int(req.params["id"]), b.get("action") or "Create", _text(b))
+
+
+@route("POST", r"/api/notes/(?P<id>\d+)/tally-items")
+def tally_items(req):
+    return _err(tally.items_xml, int(req.params["id"]), (req.json or {}).get("items") or [])

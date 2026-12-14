@@ -353,6 +353,8 @@ MIGRATIONS = [
     ("gp_tally_ledgers", "address", "TEXT"),
     ("run_lines", "seq", "INTEGER"), ("run_lines", "src_part", "TEXT"),
     ("dc_notes", "currency", "TEXT"),
+    ("dc_notes", "tally_status", "TEXT"), ("dc_notes", "tally_msg", "TEXT"), ("dc_notes", "tally_at", "TEXT"),
+    ("dc_notes", "tally_by", "TEXT"),
     ("po_headers", "source", "TEXT"),
     ("gp_tally_vouchers", "dr_no", "TEXT"),
     ("drinv_drafts", "title", "TEXT"), ("drinv_drafts", "price_date", "TEXT"), ("drinv_drafts", "po_date", "TEXT"), ("drinv_drafts", "extra", "TEXT"), ("drinv_log", "data", "TEXT"),
