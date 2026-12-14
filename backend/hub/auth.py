@@ -31,7 +31,8 @@ PUBLIC_PREFIXES = ("/login.html", "/api/login", "/api/logout", "/api/auth", "/cs
 PAGES = [("today", "Today"), ("supp", "Supplementary Bill"), ("chep", "CHEP Transfer"), ("dqms", "Process Upload"),
          ("grin", "GRIN & Payments"), ("pay", "Payments"), ("find", "Find & trace"), ("drop", "Drop files"),
          ("items", "Follow-ups"), ("masters", "Masters"), ("pocheck", "PO Price Check"), ("drinv", "DR → Invoice"),
-         ("drs", "Pending DRs"), ("dc", "DC (delivery challan)"), ("ssew", "Shirdi Sai")]
+         ("drs", "Pending DRs"), ("dc", "DC (delivery challan)"), ("ssew", "Shirdi Sai"),
+         ("fixtures", "Fixtures"), ("fxmd", "Fixtures - MD approval")]
 PAGE_KEYS = [k for k, _ in PAGES]
 HUB_VIEWS = ("today", "find", "drop", "items", "masters")
 ALL = "*"
@@ -218,7 +219,11 @@ def needs(path):
         return "masters"
     if p.startswith("/api/drinv/structure") or p.startswith("/api/drinv/dc"):
         return "admin"                       # DR -> Invoice > Admin: Read Tally structure
-    for m in ("supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs", "dc", "ssew"):
+    if p.startswith("/api/fixtures/md"):
+        return "fxmd"                        # the MD's approve / reject
+    if p.startswith("/api/fixtures/") or p == "/fixtures" or p.startswith("/fixtures/"):
+        return ("fixtures", "fxmd")          # the MD sees the fixtures too
+    for m in ("supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs", "dc", "ssew", "fixtures"):
         if p.startswith(f"/api/{m}/") or p == f"/{m}" or p.startswith(f"/{m}/"):
             return m
     if p.startswith("/api/hub/"):
@@ -262,7 +267,9 @@ def home_for(who):
     if not who or who["access"] == ALL or who["access"]:
         return "/"                            # the home screen shows only their apps
     for k in who["access"]:
-        if k in ("supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs", "dc", "ssew"):
+        if k == "fxmd":
+            return "/fixtures/#md"
+        if k in ("supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs", "dc", "ssew", "fixtures"):
             return f"/{k}/"
         if k in HUB_VIEWS:
             return f"/#{k}"

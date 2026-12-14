@@ -206,6 +206,23 @@ CREATE TABLE IF NOT EXISTS dc_parties(
 CREATE TABLE IF NOT EXISTS dc_items(
     id INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT UNIQUE, party TEXT, unit TEXT, rate REAL, hsn TEXT, descr TEXT,
     source TEXT, updated_by TEXT, updated_at TEXT);
+-- Fixtures (fixtures/): TAFE fixture POs - advance, TAFE approval, MD approval, balance. TAFE Channel / Tally
+-- data is read live; these keep only what the hub is told (made / trial, MD decision, proformas, documents ...)
+CREATE TABLE IF NOT EXISTS fx_orders(
+    po_no TEXT PRIMARY KEY, title TEXT, adv_pct REAL, gst_pct REAL, basic_override REAL, made_on TEXT, made_note TEXT,
+    tafe_ok_at TEXT, tafe_ok_by TEXT, md_status TEXT, md_by TEXT, md_at TEXT, md_remark TEXT, adv_bill_no TEXT,
+    adv_bill_date TEXT, note TEXT, hidden INTEGER DEFAULT 0, settled_at TEXT, settled_by TEXT, settled_note TEXT, source TEXT, created_by TEXT, created_at TEXT,
+    updated_by TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS fx_bills(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, po_no TEXT, kind TEXT, fy TEXT, seq INTEGER, doc_no TEXT, doc_date TEXT,
+    pct REAL, basic REAL, less_advance REAL, gst REAL, total REAL, tally_inv TEXT, note TEXT, status TEXT,
+    created_by TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS fx_receipts(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, po_no TEXT, rdate TEXT, amount REAL, ref TEXT, note TEXT,
+    created_by TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS fx_files(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, po_no TEXT, kind TEXT, name TEXT, mime TEXT, size INTEGER, data TEXT,
+    note TEXT, uploaded_by TEXT, uploaded_at TEXT);
 -- Shirdi Sai Engineering Works (ssew/): its DCs to SDEW and the tax invoice every 10 days; numbers per financial year
 CREATE TABLE IF NOT EXISTS ss_dcs(
     id INTEGER PRIMARY KEY AUTOINCREMENT, dc_no INTEGER, fy TEXT, dc_date TEXT, vehicle_no TEXT, note TEXT,
