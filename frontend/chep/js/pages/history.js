@@ -142,22 +142,36 @@ const BOX_COLORS = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#0891b2', '#dc2
 async function loadBoxGraph() {
     let d;
     try { d = await api('/api/chep/boxes/monthly'); } catch (e) { return showToast(e.message, 'danger'); }
+    // every size and lid in Settings is shown, even when it is 0
     const sizes = [...new Set([...d.sizes.map(s => s.box), ...d.months.flatMap(m => Object.keys(m.by_size))])];
-    const used = sizes.filter(b => d.months.some(m => m.by_size[b]));
+    const lids = [...new Set([...(d.lids || []).map(l => l.lid), ...d.months.flatMap(m => Object.keys(m.by_lid || {}))])];
+    const lidName = l => { const x = (d.lids || []).find(y => y.lid === l); return `Lid ${l}` + (x ? ` (${x.boxes.join('/')})` : ''); };
     const col = b => BOX_COLORS[sizes.indexOf(b) % BOX_COLORS.length];
     const mName = k => new Date(k + '-01T00:00:00').toLocaleString('en-IN', { month: 'short', year: '2-digit' });
-    const total = d.months.reduce((a, m) => a + m.total, 0);
-    document.getElementById('graph-sub').textContent = d.months.length ? `${total.toLocaleString('en-IN')} boxes in ${d.months.length} month${d.months.length > 1 ? 's' : ''} · from the CHEP files made (an invoice counted once)` : '';
-    document.getElementById('box-legend').innerHTML = used.map(b => `<span><i style="background:${col(b)}"></i>${esc(b)}</span>`).join('');
-    const max = Math.max(1, ...d.months.map(m => m.total));
+    const fmt = n => (n || 0).toLocaleString('en-IN');
+    const total = d.months.reduce((a, m) => a + m.total, 0), lidT = d.months.reduce((a, m) => a + (m.lids || 0), 0);
+    const cart = d.months.reduce((a, m) => a + (m.cartons || 0), 0);
+    document.getElementById('graph-sub').textContent = d.months.length ? `${fmt(total)} CHEP boxes, ${fmt(lidT)} lids and ${fmt(cart)} carton boxes in ${d.months.length} month${d.months.length > 1 ? 's' : ''} · CHEP from the CHEP files made, cartons from the packing lists (an invoice counted once)` : '';
+    document.getElementById('box-legend').innerHTML = sizes.map(b => `<span><i style="background:${col(b)}"></i>${esc(b)}</span>`).join('')
+        + '<span><i style="background:#94a3b8"></i>Carton</span>';
+    const max = Math.max(1, ...d.months.map(m => Math.max(m.total, m.cartons || 0)));
     document.getElementById('box-chart').innerHTML = d.months.length ? d.months.map(m => `
-        <div class="bc-col" title="${esc(mName(m.month))}: ${m.total} boxes&#10;${used.filter(b => m.by_size[b]).map(b => `${b}: ${m.by_size[b]}`).join('&#10;')}">
-            <div class="bc-n">${m.total.toLocaleString('en-IN')}</div>
-            <div class="bc-bar" style="height:${Math.round(220 * m.total / max)}px">${used.filter(b => m.by_size[b]).map(b =>
-                `<div style="background:${col(b)};flex:${m.by_size[b]}"></div>`).join('')}</div>
+        <div class="bc-col" title="${esc(mName(m.month))}: ${m.total} CHEP boxes&#10;${sizes.map(b => `${b}: ${m.by_size[b] || 0}`).join('&#10;')}&#10;Lids: ${m.lids || 0}&#10;Carton boxes: ${m.cartons || 0}">
+            <div style="display:flex;gap:4px;align-items:flex-end">
+            <div><div class="bc-n">${fmt(m.total)}</div>
+            <div class="bc-bar" style="height:${Math.round(220 * m.total / max)}px">${sizes.filter(b => m.by_size[b]).map(b =>
+                `<div style="background:${col(b)};flex:${m.by_size[b]}"></div>`).join('')}</div></div>
+            <div><div class="bc-n" style="color:#64748b">${fmt(m.cartons)}</div>
+            <div class="bc-bar" style="height:${Math.round(220 * (m.cartons || 0) / max)}px;width:22px;min-width:22px"><div style="background:#94a3b8;flex:1"></div></div></div>
+            </div>
             <div class="bc-m">${esc(mName(m.month))}</div></div>`).join('')
         : '<div class="muted-cell" style="padding:2rem">No CHEP file made yet</div>';
     const plants = [...new Set(d.months.flatMap(m => Object.keys(m.by_plant)))].sort();
-    document.getElementById('box-table').innerHTML = d.months.length ? `<thead><tr><th>Month</th>${used.map(b => `<th class="num">${esc(b)}</th>`).join('')}${plants.map(p => `<th class="num">${esc(p)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>`
-        + [...d.months].reverse().map(m => `<tr><td>${esc(mName(m.month))}</td>${used.map(b => `<td class="num">${m.by_size[b] || ''}</td>`).join('')}${plants.map(p => `<td class="num">${m.by_plant[p] || ''}</td>`).join('')}<td class="num strong">${m.total}</td></tr>`).join('') + '</tbody>' : '';
+    document.getElementById('box-table').innerHTML = d.months.length ? `<thead><tr><th>Month</th>${sizes.map(b => `<th class="num">${esc(b)}</th>`).join('')}<th class="num">CHEP boxes</th>
+        ${lids.map(l => `<th class="num">${esc(lidName(l))}</th>`).join('')}<th class="num">Lids</th>
+        ${plants.map(p => `<th class="num">${esc(p)}</th>`).join('')}<th class="num">Carton boxes</th></tr></thead><tbody>`
+        + [...d.months].reverse().map(m => `<tr><td>${esc(mName(m.month))}</td>${sizes.map(b => `<td class="num">${m.by_size[b] || 0}</td>`).join('')}<td class="num strong">${m.total}</td>
+        ${lids.map(l => `<td class="num">${(m.by_lid || {})[l] || 0}</td>`).join('')}<td class="num strong">${m.lids || 0}</td>
+        ${plants.map(p => `<td class="num">${m.by_plant[p] || 0}</td>`).join('')}
+        <td class="num strong" title="${m.carton_invoices || 0} invoices in cartons${Object.entries(m.carton_by_plant || {}).map(([p, n]) => `&#10;${p}: ${n}`).join('')}">${m.cartons || 0}</td></tr>`).join('') + '</tbody>' : '';
 }

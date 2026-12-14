@@ -124,12 +124,22 @@ def packing_file(req):
 
 @route("GET", r"/api/boxes/monthly")
 def boxes_monthly(req):
-    """CHEP boxes sent per month and size, from the CHEP files made (History). The box rows only (not the
-    lids), an invoice counted once even when it is in two files (combined / sent again)."""
+    """CHEP boxes and lids sent per month and size, from the CHEP files made (History), and the carton boxes from
+    the packing lists uploaded. Every size and lid in Settings is listed, even at 0. An invoice is counted once
+    even when it is in two files (combined / sent again)."""
     import json
     settings = load_settings()
-    pallets = {str(t.get("pallet") or "").strip(): str(t["code"]) for t in settings["types"] if t.get("pallet")}
+    types = [t for t in settings["types"] if t.get("pallet")]
+    pallets = {str(t["pallet"]).strip(): str(t["code"]) for t in types}
+    lids = {}
+    for t in types:
+        if t.get("lid"):
+            lids.setdefault(str(t["lid"]).strip(), []).append(str(t["pallet"]).strip()[-5:])
     seen, months = set(), {}
+
+    def month(k):
+        return months.setdefault(k, dict(month=k, total=0, by_size={}, by_plant={}, lids=0, by_lid={}, cartons=0,
+                                         carton_invoices=0, carton_by_plant={}))
     for r in rows("SELECT id, doc_date, created_at, rows FROM chep_runs ORDER BY id"):
         try:
             rs = json.loads(r["rows"] or "[]")
@@ -137,20 +147,52 @@ def boxes_monthly(req):
             continue
         for x in rs:
             sku = str(x.get("sku") or "").strip()
-            if sku not in pallets:
+            if sku not in pallets and sku not in lids:
                 continue
-            key = (str(x.get("invoice") or "").split("/")[0].strip(), sku, x.get("plant"))
+            key = (str(x.get("invoice") or "").split("/")[0].strip(), sku, x.get("plant"), str(x.get("type") or ""))
             if key in seen:
                 continue
             seen.add(key)
             d = str(x.get("doc_date") or r["doc_date"] or r["created_at"] or "")[:7]
             if len(d) != 7:
                 continue
-            m = months.setdefault(d, dict(month=d, total=0, by_size={}, by_plant={}))
+            m = month(d)
             n = int(round(float(x.get("qty") or 0)))
+            if sku in lids:
+                m["lids"] += n
+                m["by_lid"][sku[-5:]] = m["by_lid"].get(sku[-5:], 0) + n
+                continue
             box = sku[-5:]
             m["total"] += n
             m["by_size"][box] = m["by_size"].get(box, 0) + n
             m["by_plant"][x.get("plant") or "?"] = m["by_plant"].get(x.get("plant") or "?", 0) + n
+    # carton boxes: the CARTON column of every packing list uploaded
+    cseen = set()
+    for b in rows("SELECT id, parsed FROM batches ORDER BY id"):
+        try:
+            p = json.loads(b["parsed"] or "{}")
+        except ValueError:
+            continue
+        for sh in p.get("sheets") or []:
+            for ln in sh.get("lines") or []:
+                n = int(ln.get("carton") or 0)
+                if n <= 0:
+                    continue
+                key = (str(ln.get("invoice") or "").split("/")[0].strip() or f"{b['id']}|{ln.get('key')}", sh.get("plant"))
+                if key in cseen:
+                    continue
+                cseen.add(key)
+                d = str(sh.get("date") or ln.get("inv_date") or "")[:7]     # the dispatch date (invoice dates have typos)
+                if len(d) != 7:
+                    continue
+                m = month(d)
+                m["cartons"] += n
+                m["carton_invoices"] += 1
+                pl = sh.get("plant") or "?"
+                m["carton_by_plant"][pl] = m["carton_by_plant"].get(pl, 0) + n
+    first = min((k for k, m in months.items() if m["total"]), default="")
+    for k in [k for k, m in months.items() if not m["total"] and k < first]:
+        months.pop(k)        # a packing list with a wrong date years back (2024-07 ...): not a real month
     sizes = [dict(code=c, box=p[-5:]) for p, c in pallets.items()]
-    return dict(months=[months[k] for k in sorted(months)], sizes=sizes)
+    lid_list = [dict(lid=k[-5:], sku=k, boxes=v) for k, v in lids.items()]
+    return dict(months=[months[k] for k in sorted(months)], sizes=sizes, lids=lid_list)
