@@ -63,7 +63,7 @@ async function pushDc(id, action = '', quiet = false) {
         let p = await api(`/api/dc/notes/${id}/tally` + (action ? '?action=' + action : ''));
         if (p.need_template) {
             // first time: read the newest Delivery Note in Tally in full and copy its format
-            const t = await apiJson('/api/dc/tally/template', 'POST', await tallyAnswer(p.xml));
+            const t = await learnFormat(p.requests);
             if (!quiet) showToast(`Tally DC format copied from ${t.learned_from}`, 'info', 5000);
             p = await api(`/api/dc/notes/${id}/tally` + (action ? '?action=' + action : ''));
         }
@@ -86,6 +86,22 @@ async function pushDc(id, action = '', quiet = false) {
         showToast(`DC ${p.dc_no} not sent to Tally: ${r.error}`, 'danger', 12000);
     } catch (e) { showToast('DC not sent to Tally: ' + e.message, 'danger', 12000); }
     return false;
+}
+
+// the newest Delivery Notes from Tally, a few days first; only the last 5 vouchers are posted (the website takes
+// at most 4.5 MB in one request)
+async function learnFormat(reqs) {
+    for (const r of reqs) {
+        const text = await tallyCall(r.xml);
+        const err = text.match(/<LINEERROR>([\s\S]*?)<\/LINEERROR>/);
+        if (err) throw new Error('Tally: ' + err[1]);
+        const vs = (text.match(/<VOUCHER\b[\s\S]*?<\/VOUCHER>/g) || []).filter(v => v.includes('<ALLINVENTORYENTRIES.LIST>'));
+        if (!vs.length) continue;
+        const body = '<ENVELOPE>' + vs.slice(-5).join('\n') + '</ENVELOPE>';
+        const gz = await gzipB64(body);
+        return apiJson('/api/dc/tally/template', 'POST', gz ? { gz } : { text: body });
+    }
+    throw new Error('Tally has no Delivery Note with items in the last 90 days to copy the format from');
 }
 
 async function askItems(names) {

@@ -63,10 +63,13 @@ def template():
     return t
 
 
-def template_request():
+TEMPLATE_DAYS = (3, 10, 30, 90)       # small first: a long period is too big to post to the website (4.5 MB)
+
+
+def template_request(days=10):
     comp = f"<SVCURRENTCOMPANY>{_x(_company())}</SVCURRENTCOMPANY>" if _company() else ""
     d2 = date.today()
-    d1 = d2 - timedelta(days=60)
+    d1 = d2 - timedelta(days=days)
     return f"""<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE>
 <ID>SDEWHubDCFull</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>{comp}
 <SVFROMDATE TYPE="Date">{d1.strftime('%d-%b-%Y')}</SVFROMDATE><SVTODATE TYPE="Date">{d2.strftime('%d-%b-%Y')}</SVTODATE>
@@ -89,7 +92,7 @@ def learn_template(text):
             continue
         vs.append((_t(v, "DATE"), _t(v, "VOUCHERNUMBER"), attrs, v))
     if not vs:
-        raise ValueError("Tally has no Delivery Note with items in the last 60 days to copy the format from")
+        raise ValueError("Tally has no Delivery Note with items in the last 90 days to copy the format from")
     vs.sort(key=lambda x: (x[0], x[1]))
     ledgers, godowns, by_item = Counter(), Counter(), {}
     for _, _, _, v in vs:
@@ -220,7 +223,7 @@ def push_xml(dc_id, action=""):
     d = _dc(dc_id)
     t = get_setting(TEMPLATE_KEY)
     if not t and not action == "Delete":
-        return dict(need_template=True, xml=template_request())
+        return dict(need_template=True, requests=[dict(days=n, xml=template_request(n)) for n in TEMPLATE_DAYS])
     if not action:
         if d["status"] == "cancelled":
             action = "Cancel"
