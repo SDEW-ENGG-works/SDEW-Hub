@@ -262,6 +262,25 @@ def keyid_verify(req):
     return keyid.verify(b.get("date") or "", b.get("want") or [], _body_text(b))
 
 
+@route("POST", r"/api/keyid/locate-request")
+def keyid_locate_request(req):
+    _admin(req)
+    nos = (req.json or {}).get("nos") or []
+    if not nos:
+        raise ApiError("Pick at least one invoice")
+    return dict(xml=keyid.locate_request(nos))
+
+
+@route("POST", r"/api/keyid/locate")
+def keyid_locate(req):
+    _admin(req)
+    b = req.json or {}
+    try:
+        return keyid.locate(b.get("nos") or [], _body_text(b))
+    except ValueError as e:
+        raise ApiError(str(e))
+
+
 @route("POST", r"/api/keyid/daybook")
 def keyid_daybook(req):
     _admin(req)

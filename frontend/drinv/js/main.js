@@ -618,8 +618,20 @@ async function removeKeyId(test) {
     document.getElementById('kid-log').textContent = '';
     let done = 0, bad = 0;
     try {
-        const plan = await apiJson('/api/drinv/keyid/plan', 'POST', { nos });
-        if (plan.unknown.length) logLine(`No date known for (pull from Tally first): ${plan.unknown.join(', ')}`, 'kid-log');
+        // find each invoice in Tally by its number (whole year), so the Day Book is read on the date Tally has
+        logLine(`Finding ${nos.length} invoice(s) in Tally by number…`, 'kid-log');
+        let plan;
+        try {
+            const lr = await apiJson('/api/drinv/keyid/locate-request', 'POST', { nos });
+            plan = await apiJson('/api/drinv/keyid/locate', 'POST', Object.assign({ nos }, await tallyAnswer(lr.xml)));
+            Object.entries(plan.notes || {}).forEach(([n, t]) => logLine(`  ${n}: ${t}`, 'kid-log'));
+            if (plan.absent.length) { bad += plan.absent.length; logLine(`  not in Tally at all this year (deleted, or another company is open): ${plan.absent.join(', ')}`, 'kid-log'); }
+        } catch (e) {
+            if (e.message === BRIDGE_HELP) throw e;
+            logLine(`  could not search by number (${e.message}) - using the dates kept in the hub`, 'kid-log');
+            plan = await apiJson('/api/drinv/keyid/plan', 'POST', { nos });
+            if (plan.unknown.length) logLine(`No date known for (pull from Tally first): ${plan.unknown.join(', ')}`, 'kid-log');
+        }
         const queue = plan.requests.slice(), searched = new Set();
         while (queue.length) {
             const q = queue.shift();

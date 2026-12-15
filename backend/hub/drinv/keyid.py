@@ -48,7 +48,7 @@ def _ungz(b):
 
 
 def _tag(body, tag):
-    m = re.search(rf"<{tag}>([^<]*)</{tag}>", body)
+    m = re.search(rf"<{tag}(?:\s[^>]*)?>([^<]*)</{tag}>", body)
     return html.unescape(m.group(1)).strip() if m else ""
 
 
@@ -123,6 +123,83 @@ def _base(no):
 
 def _sales(vt):
     return "SALE" in (vt or "").upper()      # only another sales voucher type is taken, never a receipt / journal
+
+
+def locate_request(nos):
+    """One Tally request that finds the wanted invoices by NUMBER over the whole financial year, with the date
+    Tally has for each (the hub's own date for an invoice can be wrong, 15 Dec 2026: 16297 not on 22-28 Nov)."""
+    from ..grin.services.tally import _company_var
+    cfg = service.config()
+    t = date.today()
+    fy = t.year if t.month >= 4 else t.year - 1
+    names = set()
+    for n in nos:
+        n = (n or "").strip()
+        if n:
+            names.update({n, n.split("/")[0]})
+    cond = " OR ".join(f'$VoucherNumber = "{html.escape(n)}"' for n in sorted(names)) or '$VoucherNumber = ""'
+    return f"""<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE>
+<ID>SDEWHubKeyIdFind</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>{_company_var(cfg.get("company"))}
+<SVFROMDATE TYPE="Date">01-Apr-{fy}</SVFROMDATE><SVTODATE TYPE="Date">31-Mar-{fy + 1}</SVTODATE></STATICVARIABLES>
+<TDL><TDLMESSAGE><COLLECTION NAME="SDEWHubKeyIdFind" ISMODIFY="No"><TYPE>Voucher</TYPE>
+<FETCH>Date, VoucherNumber, VoucherTypeName, IsCancelled, IsOptional</FETCH><FILTER>SDEWHubKeyIdNos</FILTER></COLLECTION>
+<SYSTEM TYPE="Formulae" NAME="SDEWHubKeyIdNos">{cond}</SYSTEM>
+</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"""
+
+
+def locate(nos, text):
+    """Tally's answer to locate_request -> the Day Book requests on the dates Tally really has, and the invoices
+    Tally does not have at all this year."""
+    from ..grin.services.tally import daybook_request
+    cfg = service.config()
+    err = re.search(r"<LINEERROR>(.*?)</LINEERROR>", text or "", re.S)
+    if err:
+        raise ValueError("Tally said: " + html.unescape(err.group(1)).strip())
+    seen = []
+    for m in VOUCHER.finditer(text or ""):
+        attrs, body = m.group(1), m.group(2)
+        no = _tag(body, "VOUCHERNUMBER")
+        vt = _tag(body, "VOUCHERTYPENAME") or html.unescape((re.search(r'VCHTYPE="([^"]*)"', attrs) or [None, ""])[1])
+        d = re.sub(r"\D", "", _tag(body, "DATE"))
+        if len(d) == 8:
+            seen.append(dict(no=no, vt=vt, date=f"{d[:4]}-{d[4:6]}-{d[6:]}",
+                             cancelled=_tag(body, "ISCANCELLED").lower() == "yes",
+                             optional=_tag(body, "ISOPTIONAL").lower() == "yes"))
+    by_date, absent, notes, con = {}, [], {}, get_db()
+    for n in nos:
+        hits = [x for x in seen if _norm(x["no"]) == _norm(n) and (x["vt"] == cfg["vtype"] or not x["vt"])]
+        hits = hits or [x for x in seen if _norm(x["no"]) == _norm(n) and _sales(x["vt"])]
+        hits = hits or [x for x in seen if _base(x["no"]) == _base(n) and (x["vt"] == cfg["vtype"] or _sales(x["vt"]))]
+        if not hits:
+            absent.append(n)
+            continue
+        if len(hits) > 1:
+            notes[n] = "Tally has it " + str(len(hits)) + " times: " + ", ".join(
+                f"{x['no']} {x['vt']} on {x['date']}" for x in hits) + " - not changed, check in Tally"
+            continue
+        x = hits[0]
+        if x["cancelled"]:
+            notes[n] = "cancelled in Tally - left alone"
+            continue
+        extra = []
+        if x["no"] != n:
+            extra.append(f"number in Tally {x['no']}")
+        if x["vt"] and x["vt"] != cfg["vtype"]:
+            extra.append(f"type {x['vt']}")
+        if x["optional"]:
+            extra.append("optional voucher")
+        hub = one("SELECT vdate FROM gp_tally_vouchers WHERE vno=? AND vtype=? ORDER BY vdate DESC LIMIT 1",
+                  (n, cfg["vtype"])) or one("SELECT inv_date vdate FROM drinv_drafts WHERE inv_no=?", (n,))
+        if hub and hub["vdate"] and hub["vdate"] != x["date"]:
+            extra.append(f"dated {x['date']} in Tally, {hub['vdate']} in the hub")
+        if extra:
+            notes[n] = "; ".join(extra)
+        by_date.setdefault(x["date"], []).append(n)
+        con.execute("UPDATE drinv_keyid SET inv_date=? WHERE inv_no=?", (x["date"], n))
+    con.commit()
+    reqs = [dict(date=d, want=w, xml=daybook_request(cfg["company"], date.fromisoformat(d), date.fromisoformat(d)))
+            for d, w in sorted(by_date.items())]
+    return dict(requests=reqs, absent=absent, notes=notes, read=len(seen))
 
 
 def _vouchers(text, want, vtype, info=None):
