@@ -580,7 +580,9 @@ async function readStructure() {
 // ---------- Remove TAFE Key ID from Tally (Admin)
 let _kid = [];
 const KID_STATE = { removed: ['Removed', '#15803d'], altered: ['Changed, not checked', '#b45309'], read: ['Read, not changed', '#64748b'],
-    error: ['Problem', '#b91c1c'], restored: ['Restored', '#1d4ed8'] };
+    error: ['Problem', '#b91c1c'], restored: ['Restored', '#1d4ed8'], kept: ['Key still in Tally', '#b91c1c'] };
+const KID_METHODS = ['omit', 'space', 'empty'];
+const KID_HOW = { omit: 'field left out', space: 'field set to a space', empty: 'field sent empty' };
 
 async function loadKeyId() {
     const from = document.getElementById('kid-from').value, to = document.getElementById('kid-to').value;
@@ -619,27 +621,39 @@ async function removeKeyId(test) {
         const plan = await apiJson('/api/drinv/keyid/plan', 'POST', { nos });
         if (plan.unknown.length) logLine(`No date known for (pull from Tally first): ${plan.unknown.join(', ')}`, 'kid-log');
         for (const q of plan.requests) {
-            logLine(`${dmy(q.date)}: reading ${q.want.length} invoice(s) from Tally…`, 'kid-log');
-            let prep;
-            try { prep = await apiJson('/api/drinv/keyid/prepare', 'POST', Object.assign({ date: q.date, want: q.want }, await tallyAnswer(q.xml))); }
-            catch (e) { logLine(`  ${e.message}`, 'kid-log'); bad++; if (e.message === BRIDGE_HELP) break; continue; }
-            if (prep.missing.length) logLine(`  not found in Tally's Day Book: ${prep.missing.join(', ')}`, 'kid-log');
-            if (prep.no_key.length) logLine(`  no key in Tally already: ${prep.no_key.join(', ')}`, 'kid-log');
-            for (const it of prep.items) {
-                try {
-                    const text = await tallyCall(it.xml);
-                    const r = await apiJson('/api/drinv/keyid/result', 'POST', { inv_no: it.inv_no, text });
-                    if (r.ok) done++; else bad++;
-                    logLine(`  ${it.inv_no}: ${r.ok ? 'changed in Tally' : 'Tally refused - ' + r.error}`, 'kid-log');
-                } catch (e) { bad++; logLine(`  ${it.inv_no}: ${e.message}`, 'kid-log'); }
+            let want = q.want, stop = false;
+            for (const method of KID_METHODS) {
+                if (!want.length) break;
+                logLine(`${dmy(q.date)}: reading ${want.length} invoice(s) from Tally… (way: ${KID_HOW[method]})`, 'kid-log');
+                let prep;
+                try { prep = await apiJson('/api/drinv/keyid/prepare', 'POST', Object.assign({ date: q.date, want, method }, await tallyAnswer(q.xml))); }
+                catch (e) { logLine(`  ${e.message}`, 'kid-log'); bad++; stop = e.message === BRIDGE_HELP; break; }
+                if (prep.missing.length) logLine(`  not found in Tally's Day Book: ${prep.missing.join(', ')}`, 'kid-log');
+                if (prep.no_key.length) logLine(`  no key in Tally already: ${prep.no_key.join(', ')}`, 'kid-log');
+                const sent = [];
+                for (const it of prep.items) {
+                    try {
+                        const text = await tallyCall(it.xml);
+                        const r = await apiJson('/api/drinv/keyid/result', 'POST', { inv_no: it.inv_no, text, method });
+                        if (r.ok) sent.push(it.inv_no); else bad++;
+                        logLine(`  ${it.inv_no}: ${r.ok ? 'changed in Tally' : 'Tally refused - ' + r.error}`, 'kid-log');
+                    } catch (e) { bad++; logLine(`  ${it.inv_no}: ${e.message}`, 'kid-log'); }
+                }
+                if (!sent.length) break;
+                let v;
+                try { v = await apiJson('/api/drinv/keyid/verify', 'POST', Object.assign({ date: q.date, want: sent }, await tallyAnswer(q.xml))); }
+                catch (e) { logLine(`  check: ${e.message}`, 'kid-log'); bad++; break; }
+                v.checked.forEach(c => logLine(`  check ${c.inv_no}: ${c.msg}`, 'kid-log'));
+                done += v.checked.filter(c => c.status === 'removed').length;
+                if (v.checked.some(c => c.status === 'error')) { logLine('Stopped: a check failed. Look at the invoice in Tally, use Restore if needed.', 'kid-log'); bad++; stop = true; break; }
+                want = v.checked.filter(c => c.status === 'kept').map(c => c.inv_no);
+                if (want.length && method === KID_METHODS[KID_METHODS.length - 1]) {
+                    bad += want.length;
+                    logLine(`  Tally keeps the key on ${want.join(', ')} whichever way it is sent: your Tally add-on refills it when the invoice is saved.`, 'kid-log');
+                    stop = true;
+                } else if (want.length) logLine(`  key still there on ${want.length}: trying another way…`, 'kid-log');
             }
-            if (prep.items.length) {
-                try {
-                    const v = await apiJson('/api/drinv/keyid/verify', 'POST', Object.assign({ date: q.date, want: prep.items.map(x => x.inv_no) }, await tallyAnswer(q.xml)));
-                    v.checked.forEach(c => logLine(`  check ${c.inv_no}: ${c.msg}`, 'kid-log'));
-                    if (v.checked.some(c => c.status === 'error')) { logLine('Stopped: a check failed. Look at the invoice in Tally, use Restore if needed.', 'kid-log'); bad++; break; }
-                } catch (e) { logLine(`  check: ${e.message}`, 'kid-log'); }
-            }
+            if (stop) break;
         }
         showToast(`TAFE Key ID removed from ${done} invoice(s)${bad ? `, ${bad} problem(s) - see the log` : ''}`, bad ? 'danger' : 'success', 9000);
     } catch (e) { showToast(e.message, 'danger', 9000); }

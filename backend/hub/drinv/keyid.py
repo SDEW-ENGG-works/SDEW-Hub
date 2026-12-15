@@ -29,6 +29,13 @@ UDF_LIST = re.compile(r"<UDF:APPUNIQUEID\.LIST\b[^>]*>.*?</UDF:APPUNIQUEID\.LIST
 UDF_VAL = re.compile(r"<UDF:APPUNIQUEID\b[^>.]*>(.*?)</UDF:APPUNIQUEID>", re.S)
 EMPTY = ('<UDF:APPUNIQUEID.LIST DESC="`AppUniqueID`" ISLIST="YES" TYPE="String" INDEX="25452">'
          '<UDF:APPUNIQUEID DESC="`AppUniqueID`"></UDF:APPUNIQUEID></UDF:APPUNIQUEID.LIST>')
+# How the key is taken out, tried in this order until Tally's copy has no key (15 Dec 2026: an empty value was
+# accepted by Tally but the key was still there when read back):
+#   omit  - the field left out of the voucher altogether
+#   space - the field set to one space (a TDL that fills the key only when the field is empty leaves it alone)
+#   empty - the field sent with an empty value
+METHODS = ("omit", "space", "empty")
+REPLACE = {"omit": "", "space": EMPTY.replace("></UDF:APPUNIQUEID>", "> </UDF:APPUNIQUEID>"), "empty": EMPTY}
 VOUCHER = re.compile(r"<VOUCHER\b([^>]*)>(.*?)</VOUCHER>", re.S)
 
 
@@ -124,7 +131,7 @@ def _vouchers(text, want, vtype):
 
 
 # ---------------------------------------------------------------- 3. the Alter for each invoice
-def prepare(day, want, text, user=""):
+def prepare(day, want, text, user="", method="omit"):
     cfg = service.config()
     found = _vouchers(text, want, cfg["vtype"])
     con = get_db()
@@ -146,8 +153,8 @@ def prepare(day, want, text, user=""):
                          "read", "", now, user))
         else:
             con.execute("UPDATE drinv_keyid SET status='read', msg='', at=?, by=? WHERE inv_no=?", (now, user, no))
-        new_body = UDF_LIST.sub(EMPTY, body, count=1)
-        items.append(dict(inv_no=no, key=key, xml=_envelope(_as_alter(attrs, new_body), cfg)))
+        new_body = UDF_LIST.sub(REPLACE.get(method, ""), body, count=1)
+        items.append(dict(inv_no=no, key=key, method=method, xml=_envelope(_as_alter(attrs, new_body), cfg)))
     con.commit()
     items.sort(key=lambda x: x["inv_no"])
     return dict(items=items, no_key=sorted(no_key), missing=missing)
@@ -165,13 +172,13 @@ def _answer(text):
     return bool(ok), msg
 
 
-def result(no, text, restore=False):
+def result(no, text, restore=False, method=""):
     ok, msg = _answer(text)
     now = datetime.now().isoformat(timespec="seconds")
     st = ("restored" if restore else "altered") if ok else "error"
     con = get_db()
     con.execute("UPDATE drinv_keyid SET status=?, msg=?, at=? WHERE inv_no=?",
-                (st, msg or ("Put back as it was" if restore else "Altered in Tally, checking…"), now, no))
+                (st, msg or ("Put back as it was" if restore else f"Altered in Tally ({method or 'key'}), checking…"), now, no))
     con.commit()
     service.log_event("TAFE Key ID " + ("restored" if restore else "removed") if ok else "TAFE Key ID: Tally refused",
                       f"{no}{': ' + msg if msg else ''}", [no])
@@ -195,7 +202,7 @@ def verify(day, want, text):
             body = found[no][1]
             key, irn = _key(body), _tag(body, "IRN")
             if key:
-                st, msg = "error", f"Tally still has the key ({key})"
+                st, msg = "kept", f"Tally still has the key ({key})"
             elif (k["irn"] or "") and irn != k["irn"]:
                 st, msg = "error", "The e-invoice IRN changed or is gone after the change - use Restore"
             else:
