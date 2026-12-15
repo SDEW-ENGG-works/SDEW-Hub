@@ -113,27 +113,80 @@ def plan(nos):
     return dict(requests=reqs, unknown=unknown)
 
 
-def _vouchers(text, want, vtype):
-    """{invoice no: (attrs, body)} for the wanted invoices of this voucher type in a Day Book answer."""
-    want = set(want)
-    found = {}
+def _norm(no):
+    return re.sub(r"\s+", "", no or "").upper()
+
+
+def _base(no):
+    return _norm(no).split("/")[0]
+
+
+def _sales(vt):
+    return "SALE" in (vt or "").upper()      # only another sales voucher type is taken, never a receipt / journal
+
+
+def _vouchers(text, want, vtype, info=None):
+    """{invoice no: (attrs, body)} for the wanted invoices in a Day Book answer.
+
+    Numbers are matched without spaces / case. A wanted invoice found only under another voucher type, or only by
+    its number without the "/26-27" part (one voucher alone on that day), is still taken; `info` (a dict) then gets
+    a note, plus what the answer held, so a "not found" can say why."""
+    want = list(dict.fromkeys(want))
+    by_norm = {_norm(w): w for w in want}
+    found, other, by_base, types, same_type = {}, {}, {}, {}, []
+    count = 0
     for m in VOUCHER.finditer(text or ""):
         attrs, body = m.group(1), m.group(2)
+        count += 1
         no = _tag(body, "VOUCHERNUMBER")
-        if no not in want:
-            continue
         vt = _tag(body, "VOUCHERTYPENAME") or html.unescape(re.search(r'VCHTYPE="([^"]*)"', attrs).group(1)
                                                           if 'VCHTYPE="' in attrs else "")
-        if vt and vt != vtype:
+        types[vt or "?"] = types.get(vt or "?", 0) + 1
+        if vt == vtype:
+            same_type.append(no)
+        w = by_norm.get(_norm(no))
+        if w:
+            if not vt or vt == vtype:
+                found[w] = (attrs, body)
+            else:
+                other.setdefault(w, []).append((vt, attrs, body))
+        by_base.setdefault(_base(no), []).append((no, vt, attrs, body))
+    notes = {}
+    for w in want:
+        if w in found:
             continue
-        found[no] = (attrs, body)
+        if len(other.get(w, [])) == 1 and _sales(other[w][0][0]):
+            vt, attrs, body = other[w][0]
+            found[w] = (attrs, body)
+            notes[w] = f"found as voucher type {vt}"
+            continue
+        cand = [c for c in by_base.get(_base(w), []) if not c[1] or c[1] == vtype or _sales(c[1])]
+        if len(cand) == 1:
+            no, vt, attrs, body = cand[0]
+            found[w] = (attrs, body)
+            notes[w] = f"found in Tally as {no}" + (f" ({vt})" if vt and vt != vtype else "")
+    if info is not None:
+        info.update(notes=notes, count=count, types=types)
+        missing = [w for w in want if w not in found]
+        if missing:
+            def num(x):
+                d = re.match(r"\d+", _base(x))
+                return int(d.group(0)) if d else None
+            near = {}
+            for w in missing:
+                n = num(w)
+                if n is None:
+                    continue
+                near[w] = sorted((x for x in same_type if num(x) is not None), key=lambda x: abs(num(x) - n))[:4]
+            info["near"] = near
     return found
 
 
 # ---------------------------------------------------------------- 3. the Alter for each invoice
 def prepare(day, want, text, user="", method="omit"):
     cfg = service.config()
-    found = _vouchers(text, want, cfg["vtype"])
+    info = {}
+    found = _vouchers(text, want, cfg["vtype"], info)
     con = get_db()
     now = datetime.now().isoformat(timespec="seconds")
     items, no_key, missing = [], [], [n for n in want if n not in found]
@@ -157,7 +210,24 @@ def prepare(day, want, text, user="", method="omit"):
         items.append(dict(inv_no=no, key=key, method=method, xml=_envelope(_as_alter(attrs, new_body), cfg)))
     con.commit()
     items.sort(key=lambda x: x["inv_no"])
-    return dict(items=items, no_key=sorted(no_key), missing=missing)
+    return dict(items=items, no_key=sorted(no_key), missing=missing, notes=info.get("notes", {}),
+                day=dict(vouchers=info.get("count", 0), types=info.get("types", {}), near=info.get("near", {})))
+
+
+def daybook(day):
+    """The Day Book request for one date (used to look for an invoice on the days around its date)."""
+    from ..grin.services.tally import daybook_request
+    cfg = service.config()
+    d = date.fromisoformat(day)
+    return dict(date=day, xml=daybook_request(cfg["company"], d, d))
+
+
+def find(want, text):
+    """Which of the wanted invoices this Day Book answer holds."""
+    cfg = service.config()
+    info = {}
+    found = _vouchers(text, want, cfg["vtype"], info)
+    return dict(found=sorted(found), notes=info.get("notes", {}), vouchers=info.get("count", 0))
 
 
 # ---------------------------------------------------------------- 4. Tally's answer

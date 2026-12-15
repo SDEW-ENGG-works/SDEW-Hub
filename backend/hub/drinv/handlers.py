@@ -245,14 +245,14 @@ def keyid_prepare(req):
     from .. import auth
     b = req.json or {}
     who = (auth.current(req.cookie) or {}).get("user") or ""
-    return keyid.prepare(b.get("date") or "", b.get("want") or [], _body_text(b), who)
+    return keyid.prepare(b.get("date") or "", b.get("want") or [], _body_text(b), who, b.get("method") or "omit")
 
 
 @route("POST", r"/api/keyid/result")
 def keyid_result(req):
     _admin(req)
     b = req.json or {}
-    return keyid.result(b.get("inv_no") or "", b.get("text") or "", bool(b.get("restore")))
+    return keyid.result(b.get("inv_no") or "", b.get("text") or "", bool(b.get("restore")), b.get("method") or "")
 
 
 @route("POST", r"/api/keyid/verify")
@@ -260,6 +260,19 @@ def keyid_verify(req):
     _admin(req)
     b = req.json or {}
     return keyid.verify(b.get("date") or "", b.get("want") or [], _body_text(b))
+
+
+@route("POST", r"/api/keyid/daybook")
+def keyid_daybook(req):
+    _admin(req)
+    return keyid.daybook((req.json or {}).get("date") or "")
+
+
+@route("POST", r"/api/keyid/find")
+def keyid_find(req):
+    _admin(req)
+    b = req.json or {}
+    return keyid.find(b.get("want") or [], _body_text(b))
 
 
 @route("POST", r"/api/keyid/restore-plan")

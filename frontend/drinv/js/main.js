@@ -620,7 +620,9 @@ async function removeKeyId(test) {
     try {
         const plan = await apiJson('/api/drinv/keyid/plan', 'POST', { nos });
         if (plan.unknown.length) logLine(`No date known for (pull from Tally first): ${plan.unknown.join(', ')}`, 'kid-log');
-        for (const q of plan.requests) {
+        const queue = plan.requests.slice(), searched = new Set();
+        while (queue.length) {
+            const q = queue.shift();
             let want = q.want, stop = false;
             for (const method of KID_METHODS) {
                 if (!want.length) break;
@@ -628,7 +630,33 @@ async function removeKeyId(test) {
                 let prep;
                 try { prep = await apiJson('/api/drinv/keyid/prepare', 'POST', Object.assign({ date: q.date, want, method }, await tallyAnswer(q.xml))); }
                 catch (e) { logLine(`  ${e.message}`, 'kid-log'); bad++; stop = e.message === BRIDGE_HELP; break; }
-                if (prep.missing.length) logLine(`  not found in Tally's Day Book: ${prep.missing.join(', ')}`, 'kid-log');
+                Object.entries(prep.notes || {}).forEach(([n, t]) => logLine(`  ${n}: ${t}`, 'kid-log'));
+                if (prep.missing.length) {
+                    const d = prep.day || {};
+                    logLine(`  not on ${dmy(q.date)} in Tally's Day Book: ${prep.missing.join(', ')} (Tally gave ${d.vouchers || 0} voucher(s) that day` +
+                        `${Object.keys(d.types || {}).length ? ': ' + Object.entries(d.types).map(([t, c]) => `${c} ${t}`).join(', ') : ''})`, 'kid-log');
+                    Object.entries(d.near || {}).forEach(([n, l]) => l.length && logLine(`    nearest numbers that day: ${l.join(', ')}`, 'kid-log'));
+                    if (!d.vouchers) logLine('    Tally gave nothing for that day: is the right company open in Tally, and is that date in its period?', 'kid-log');
+                    // look on the days around (the date kept in the hub can differ from the invoice's date in Tally)
+                    let left = prep.missing.filter(n => !searched.has(n));
+                    left.forEach(n => searched.add(n));
+                    for (const off of [1, -1, 2, -2, 3, -3]) {
+                        if (!left.length) break;
+                        const day = new Date(q.date + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + off);
+                        const iso = day.toISOString().slice(0, 10);
+                        let f;
+                        try {
+                            const db = await apiJson('/api/drinv/keyid/daybook', 'POST', { date: iso });
+                            f = await apiJson('/api/drinv/keyid/find', 'POST', Object.assign({ want: left }, await tallyAnswer(db.xml)));
+                            if (f.found.length) {
+                                logLine(`  found on ${dmy(iso)}: ${f.found.join(', ')}`, 'kid-log');
+                                queue.unshift({ date: iso, want: f.found, xml: db.xml });
+                                left = left.filter(n => !f.found.includes(n));
+                            }
+                        } catch (e) { logLine(`  looking on ${dmy(iso)}: ${e.message}`, 'kid-log'); break; }
+                    }
+                    if (left.length) { bad += left.length; logLine(`  not in Tally 3 days either side either: ${left.join(', ')}. Open it in Tally and check its number, date and voucher type.`, 'kid-log'); }
+                }
                 if (prep.no_key.length) logLine(`  no key in Tally already: ${prep.no_key.join(', ')}`, 'kid-log');
                 const sent = [];
                 for (const it of prep.items) {
