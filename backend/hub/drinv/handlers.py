@@ -5,7 +5,7 @@ import urllib.parse
 from . import Response, route
 from .. import config as hubconfig
 from ..http import ApiError
-from . import service
+from . import keyid, service
 
 
 def _owner(req):
@@ -208,6 +208,64 @@ def structure_download(req):
     body = service.samples_text(ids or None).encode("utf-8")
     return Response(body, content_type="text/xml; charset=utf-8", headers={
         "Content-Disposition": 'attachment; filename="tally_structure.xml"'})
+
+
+# ---------------------------------------------------------------- Remove TAFE Key ID from Tally (Admin)
+def _admin(req):
+    if _owner(req) is not None:
+        raise ApiError("Only an administrator can change invoices already in Tally")
+
+
+def _body_text(b):
+    if b.get("gz"):
+        return gzip.decompress(base64.b64decode(b["gz"])).decode("utf-8", errors="replace")
+    return b.get("text") or ""
+
+
+@route("GET", r"/api/keyid")
+def keyid_list(req):
+    d1, d2 = req.arg("from") or "", req.arg("to") or ""
+    if not d1 or not d2:
+        raise ApiError("Pick the From and To dates")
+    return keyid.listing(d1, d2, (req.arg("all") or "") != "1")
+
+
+@route("POST", r"/api/keyid/plan")
+def keyid_plan(req):
+    _admin(req)
+    nos = (req.json or {}).get("nos") or []
+    if not nos:
+        raise ApiError("Pick at least one invoice")
+    return keyid.plan(nos)
+
+
+@route("POST", r"/api/keyid/prepare")
+def keyid_prepare(req):
+    _admin(req)
+    from .. import auth
+    b = req.json or {}
+    who = (auth.current(req.cookie) or {}).get("user") or ""
+    return keyid.prepare(b.get("date") or "", b.get("want") or [], _body_text(b), who)
+
+
+@route("POST", r"/api/keyid/result")
+def keyid_result(req):
+    _admin(req)
+    b = req.json or {}
+    return keyid.result(b.get("inv_no") or "", b.get("text") or "", bool(b.get("restore")))
+
+
+@route("POST", r"/api/keyid/verify")
+def keyid_verify(req):
+    _admin(req)
+    b = req.json or {}
+    return keyid.verify(b.get("date") or "", b.get("want") or [], _body_text(b))
+
+
+@route("POST", r"/api/keyid/restore-plan")
+def keyid_restore_plan(req):
+    _admin(req)
+    return keyid.restore_plan((req.json or {}).get("nos") or [])
 
 
 # ---------------------------------------------------------------- Delivery challans from Tally (Admin)

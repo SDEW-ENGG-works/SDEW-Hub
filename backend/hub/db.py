@@ -180,6 +180,10 @@ CREATE TABLE IF NOT EXISTS drinv_stickers(
     draft_id INTEGER, line INTEGER, boxes REAL, per_box REAL, name TEXT, printed_at TEXT, printed_by TEXT,
     prints INTEGER DEFAULT 0, updated_at TEXT, PRIMARY KEY(draft_id, line));
 -- "Read Tally structure": raw XML Tally gave for chosen invoices and ledgers, to match Tally's own format
+-- DR -> Invoice > Admin > Remove TAFE Key ID: each invoice's voucher as Tally had it (gzip, for Restore) and the result
+CREATE TABLE IF NOT EXISTS drinv_keyid(
+    inv_no TEXT PRIMARY KEY, inv_date TEXT, guid TEXT, key_was TEXT, irn TEXT, original TEXT, status TEXT, msg TEXT,
+    at TEXT, by TEXT);
 CREATE TABLE IF NOT EXISTS drinv_samples(
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, user TEXT, kind TEXT, ref TEXT, summary TEXT, text TEXT);
 -- Delivery challans (Tally "Delivery Note" vouchers) pulled from Tally on DR -> Invoice > Admin > Pull DC

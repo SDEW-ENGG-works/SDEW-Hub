@@ -190,6 +190,28 @@
 
             <div class="card">
                 <div class="card-header-flex">
+                    <div class="card-title">Remove TAFE Key ID from Tally</div>
+                    <span class="di-small" id="kid-sum"></span>
+                </div>
+                <p class="hint">Clears the TAFE Key ID (AppUniqueID) on invoices already in Tally, for the dates you pick. Each invoice is
+                    read from this computer's Tally, kept in the hub as it was, sent back to Tally complete with only the key empty,
+                    then read again to check the key is gone and the voucher and its e-invoice IRN are unchanged. <b>Restore</b> puts an
+                    invoice back exactly as it was. Try one invoice first and look at it in Tally before doing the rest.</p>
+                <div class="di-row">
+                    <label class="di-small" for="kid-from">From</label><input type="date" id="kid-from" value="2026-11-24">
+                    <label class="di-small" for="kid-to">To</label><input type="date" id="kid-to" value="2026-12-12">
+                    <label class="di-small"><input type="checkbox" id="kid-hub" checked> Only invoices made in the hub</label>
+                    <button class="btn btn-secondary btn-sm" onclick="loadKeyId()">Show invoices</button>
+                    <span class="sp" style="flex:1"></span>
+                    <button class="btn btn-secondary btn-sm" id="btn-kid-test" onclick="removeKeyId(true)">Test on first ticked</button>
+                    <button class="btn btn-primary btn-sm" id="btn-kid" onclick="removeKeyId(false)">Remove key from ticked</button>
+                </div>
+                <div class="di-log" id="kid-log"></div>
+                <div class="table-wrapper" style="max-height:60vh;overflow:auto"><table class="data-table compact" id="kid-table"></table></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header-flex">
                     <div class="card-title">Read Tally structure</div>
                     <a class="btn btn-secondary btn-sm" href="/api/drinv/structure-download" download>Download all (XML)</a>
                 </div>
@@ -242,7 +264,7 @@
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
     <script src="js/stickers.js?v=5dc6c4d1e4"></script>
-    <script src="js/main.js?v=afccf4488a"></script>
+    <script src="js/main.js?v=1d736d2237"></script>
 </body>
 
 </html>

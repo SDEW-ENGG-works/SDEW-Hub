@@ -1,0 +1,219 @@
+"""DR -> Invoice > Admin > "Remove TAFE Key ID from Tally".
+
+From 25 Nov to 12 Dec 2026 the hub wrote its own TAFE Key ID (TDL field UDF:APPUNIQUEID) into the invoices it
+sent to Tally, and TAFE's system did not take those invoices into its automation. This clears that field on
+invoices already in Tally, for a date range:
+
+  1. listing(from, to)   the sales invoices of the period (Tally's copy in the hub + the hub's own invoices);
+                          by default only the ones the hub made
+  2. plan(nos)           one Day Book request per date, for the browser (bridge) or the PC hub to send to Tally
+  3. prepare(...)        Tally's Day Book answer -> for each chosen invoice that has a key: the original voucher is
+                          kept in drinv_keyid (first time only, for Restore) and the same voucher, complete, with an
+                          empty AppUniqueID and ACTION="Alter", is given back to post to Tally. Tally matches it on
+                          its own REMOTEID (GUID), so every other field (items, ledgers, IRN / e-invoice, e-way bill)
+                          goes back exactly as Tally sent it.
+  4. result(inv, text)   Tally's answer to the Alter
+  5. verify(...)         the Day Book read again: key gone, voucher still there, IRN unchanged -> 'removed'
+  restore_plan(nos)      the kept original voucher, as an Alter, to put an invoice back as it was.
+"""
+import base64
+import gzip
+import html
+import re
+from datetime import date, datetime
+
+from ..db import get_db, one, rows
+from . import service
+
+UDF_LIST = re.compile(r"<UDF:APPUNIQUEID\.LIST\b[^>]*>.*?</UDF:APPUNIQUEID\.LIST>", re.S)
+UDF_VAL = re.compile(r"<UDF:APPUNIQUEID\b[^>.]*>(.*?)</UDF:APPUNIQUEID>", re.S)
+EMPTY = ('<UDF:APPUNIQUEID.LIST DESC="`AppUniqueID`" ISLIST="YES" TYPE="String" INDEX="25452">'
+         '<UDF:APPUNIQUEID DESC="`AppUniqueID`"></UDF:APPUNIQUEID></UDF:APPUNIQUEID.LIST>')
+VOUCHER = re.compile(r"<VOUCHER\b([^>]*)>(.*?)</VOUCHER>", re.S)
+
+
+def _gz(text):
+    return base64.b64encode(gzip.compress(text.encode("utf-8"), 6)).decode("ascii")
+
+
+def _ungz(b):
+    return gzip.decompress(base64.b64decode(b)).decode("utf-8")
+
+
+def _tag(body, tag):
+    m = re.search(rf"<{tag}>([^<]*)</{tag}>", body)
+    return html.unescape(m.group(1)).strip() if m else ""
+
+
+def _key(body):
+    m = UDF_VAL.search(body)
+    return html.unescape(m.group(1)).strip().strip('"') if m else ""
+
+
+def _envelope(vouchers, cfg):
+    comp = f"<SVCURRENTCOMPANY>{service._x(cfg['company'])}</SVCURRENTCOMPANY>" if cfg.get("company") else ""
+    return (f"<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC>"
+            f"<REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES>{comp}</STATICVARIABLES></REQUESTDESC><REQUESTDATA>"
+            f'<TALLYMESSAGE xmlns:UDF="TallyUDF">\n{vouchers}\n</TALLYMESSAGE></REQUESTDATA></IMPORTDATA>'
+            f"</BODY></ENVELOPE>")
+
+
+def _as_alter(attrs, body):
+    attrs = re.sub(r'\s+ACTION="[^"]*"', "", attrs)
+    return f'<VOUCHER{attrs} ACTION="Alter">{body}</VOUCHER>'
+
+
+# ---------------------------------------------------------------- 1. the invoices of a period
+def listing(d1, d2, only_hub=True):
+    cfg = service.config()
+    hub = {r["inv_no"]: r for r in rows("SELECT inv_no, inv_date, plant, party, sent_at FROM drinv_drafts "
+                                         "WHERE status='sent' AND inv_no<>'' AND inv_date>=? AND inv_date<=?", (d1, d2))}
+    out = {}
+    for r in rows("SELECT vno, vdate, party FROM gp_tally_vouchers WHERE vtype=? AND vdate>=? AND vdate<=? "
+                  "AND COALESCE(cancelled,0)=0 AND COALESCE(deleted,0)=0", (cfg["vtype"], d1, d2)):
+        out[r["vno"]] = dict(inv_no=r["vno"], inv_date=r["vdate"], party=r["party"], hub=r["vno"] in hub)
+    for n, h in hub.items():          # sent by the hub, not pulled from Tally yet
+        out.setdefault(n, dict(inv_no=n, inv_date=h["inv_date"], party=h["party"] or h["plant"], hub=True))
+    done = {r["inv_no"]: r for r in rows("SELECT inv_no, key_was, status, msg, at, by FROM drinv_keyid")}
+    items = []
+    for x in out.values():
+        if only_hub and not x["hub"]:
+            continue
+        k = done.get(x["inv_no"]) or {}
+        x.update(key_was=k.get("key_was") or "", state=k.get("status") or "", msg=k.get("msg") or "",
+                 at=k.get("at") or "", by=k.get("by") or "", can_restore=bool(k))
+        items.append(x)
+    items.sort(key=lambda x: (x["inv_date"] or "", x["inv_no"]))
+    return dict(items=items, vtype=cfg["vtype"],
+                counts=dict(total=len(items), removed=sum(1 for x in items if x["state"] == "removed")))
+
+
+# ---------------------------------------------------------------- 2. what to read from Tally
+def plan(nos):
+    from ..grin.services.tally import daybook_request
+    cfg = service.config()
+    nos = [n.strip() for n in nos if n and n.strip()]
+    by_date, unknown = {}, []
+    for n in nos:
+        r = one("SELECT vdate FROM gp_tally_vouchers WHERE vno=? AND vtype=? ORDER BY vdate DESC LIMIT 1",
+                (n, cfg["vtype"])) or one("SELECT inv_date vdate FROM drinv_drafts WHERE inv_no=?", (n,))
+        if not r or not r["vdate"]:
+            unknown.append(n)
+            continue
+        by_date.setdefault(r["vdate"], []).append(n)
+    reqs = [dict(date=d, want=w, xml=daybook_request(cfg["company"], date.fromisoformat(d), date.fromisoformat(d)))
+            for d, w in sorted(by_date.items())]
+    return dict(requests=reqs, unknown=unknown)
+
+
+def _vouchers(text, want, vtype):
+    """{invoice no: (attrs, body)} for the wanted invoices of this voucher type in a Day Book answer."""
+    want = set(want)
+    found = {}
+    for m in VOUCHER.finditer(text or ""):
+        attrs, body = m.group(1), m.group(2)
+        no = _tag(body, "VOUCHERNUMBER")
+        if no not in want:
+            continue
+        vt = _tag(body, "VOUCHERTYPENAME") or html.unescape(re.search(r'VCHTYPE="([^"]*)"', attrs).group(1)
+                                                          if 'VCHTYPE="' in attrs else "")
+        if vt and vt != vtype:
+            continue
+        found[no] = (attrs, body)
+    return found
+
+
+# ---------------------------------------------------------------- 3. the Alter for each invoice
+def prepare(day, want, text, user=""):
+    cfg = service.config()
+    found = _vouchers(text, want, cfg["vtype"])
+    con = get_db()
+    now = datetime.now().isoformat(timespec="seconds")
+    items, no_key, missing = [], [], [n for n in want if n not in found]
+    for no, (attrs, body) in found.items():
+        key = _key(body)
+        if not key:
+            no_key.append(no)
+            if one("SELECT 1 FROM drinv_keyid WHERE inv_no=?", (no,)):
+                con.execute("UPDATE drinv_keyid SET status='removed', msg='No key in Tally', at=? WHERE inv_no=? "
+                            "AND status<>'restored'", (now, no))
+            continue
+        if not one("SELECT 1 FROM drinv_keyid WHERE inv_no=?", (no,)):   # the original is kept once, never overwritten
+            guid = (re.search(r'REMOTEID="([^"]*)"', attrs) or [None, ""])[1]
+            con.execute("INSERT INTO drinv_keyid(inv_no, inv_date, guid, key_was, irn, original, status, msg, at, by) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (no, day, guid, key, _tag(body, "IRN"), _gz(f"<VOUCHER{attrs}>{body}</VOUCHER>"),
+                         "read", "", now, user))
+        else:
+            con.execute("UPDATE drinv_keyid SET status='read', msg='', at=?, by=? WHERE inv_no=?", (now, user, no))
+        new_body = UDF_LIST.sub(EMPTY, body, count=1)
+        items.append(dict(inv_no=no, key=key, xml=_envelope(_as_alter(attrs, new_body), cfg)))
+    con.commit()
+    items.sort(key=lambda x: x["inv_no"])
+    return dict(items=items, no_key=sorted(no_key), missing=missing)
+
+
+# ---------------------------------------------------------------- 4. Tally's answer
+def _answer(text):
+    def n(tag):
+        m = re.search(rf"<{tag}>\s*(-?\d+)\s*</{tag}>", text or "")
+        return int(m.group(1)) if m else 0
+    errs = re.findall(r"<LINEERROR>(.*?)</LINEERROR>", text or "", re.S)
+    ok = (n("ALTERED") or n("CREATED") or n("COMBINED")) and not n("ERRORS") and not errs
+    msg = "; ".join(html.unescape(e).strip() for e in errs) or ("" if ok else ((text or "").strip()[:300]
+                                                                                or "Tally gave no answer"))
+    return bool(ok), msg
+
+
+def result(no, text, restore=False):
+    ok, msg = _answer(text)
+    now = datetime.now().isoformat(timespec="seconds")
+    st = ("restored" if restore else "altered") if ok else "error"
+    con = get_db()
+    con.execute("UPDATE drinv_keyid SET status=?, msg=?, at=? WHERE inv_no=?",
+                (st, msg or ("Put back as it was" if restore else "Altered in Tally, checking…"), now, no))
+    con.commit()
+    service.log_event("TAFE Key ID " + ("restored" if restore else "removed") if ok else "TAFE Key ID: Tally refused",
+                      f"{no}{': ' + msg if msg else ''}", [no])
+    return dict(ok=ok, error=msg)
+
+
+# ---------------------------------------------------------------- 5. read back
+def verify(day, want, text):
+    cfg = service.config()
+    found = _vouchers(text, want, cfg["vtype"])
+    con = get_db()
+    now = datetime.now().isoformat(timespec="seconds")
+    out = []
+    for no in want:
+        k = one("SELECT status, irn FROM drinv_keyid WHERE inv_no=?", (no,))
+        if not k or k["status"] not in ("altered", "removed"):
+            continue
+        if no not in found:
+            st, msg = "error", "NOT FOUND in Tally's Day Book after the change - check Tally, use Restore"
+        else:
+            body = found[no][1]
+            key, irn = _key(body), _tag(body, "IRN")
+            if key:
+                st, msg = "error", f"Tally still has the key ({key})"
+            elif (k["irn"] or "") and irn != k["irn"]:
+                st, msg = "error", "The e-invoice IRN changed or is gone after the change - use Restore"
+            else:
+                st, msg = "removed", "Key removed; voucher and IRN unchanged"
+        con.execute("UPDATE drinv_keyid SET status=?, msg=?, at=? WHERE inv_no=?", (st, msg, now, no))
+        out.append(dict(inv_no=no, status=st, msg=msg))
+    con.commit()
+    return dict(checked=out)
+
+
+# ---------------------------------------------------------------- put an invoice back as it was
+def restore_plan(nos):
+    cfg = service.config()
+    items = []
+    for no in nos:
+        k = one("SELECT original FROM drinv_keyid WHERE inv_no=?", (no,))
+        if not k or not k["original"]:
+            continue
+        m = VOUCHER.search(_ungz(k["original"]))
+        items.append(dict(inv_no=no, xml=_envelope(_as_alter(m.group(1), m.group(2)), cfg)))
+    return dict(items=items)

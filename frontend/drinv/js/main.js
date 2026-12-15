@@ -577,6 +577,88 @@ async function readStructure() {
     loadDrafts();
 }
 
+// ---------- Remove TAFE Key ID from Tally (Admin)
+let _kid = [];
+const KID_STATE = { removed: ['Removed', '#15803d'], altered: ['Changed, not checked', '#b45309'], read: ['Read, not changed', '#64748b'],
+    error: ['Problem', '#b91c1c'], restored: ['Restored', '#1d4ed8'] };
+
+async function loadKeyId() {
+    const from = document.getElementById('kid-from').value, to = document.getElementById('kid-to').value;
+    if (!from || !to) return showToast('Pick the From and To dates', 'danger');
+    let r;
+    try { r = await api(`/api/drinv/keyid?from=${from}&to=${to}${document.getElementById('kid-hub').checked ? '' : '&all=1'}`); }
+    catch (e) { return showToast(e.message, 'danger', 9000); }
+    _kid = r.items;
+    document.getElementById('kid-sum').textContent = `${r.counts.total} invoices · key removed from ${r.counts.removed}`;
+    const t = document.getElementById('kid-table');
+    t.innerHTML = _kid.length ? `<thead><tr><th><input type="checkbox" id="kid-all" checked onchange="document.querySelectorAll('.kid-tick').forEach(c => c.checked = this.checked)"></th>
+        <th>Invoice</th><th>Date</th><th>Party</th><th>Made in</th><th>Key that was there</th><th>State</th><th></th></tr></thead><tbody>` +
+        _kid.map((x, i) => { const s = KID_STATE[x.state]; return `<tr>
+        <td><input type="checkbox" class="kid-tick" data-i="${i}" ${x.state === 'removed' ? '' : 'checked'}></td>
+        <td><b>${esc(x.inv_no)}</b></td><td style="white-space:nowrap">${dmy(x.inv_date)}</td><td>${esc(x.party || '')}</td>
+        <td>${x.hub ? 'Hub' : 'Tally'}</td><td class="di-small">${esc(x.key_was || '')}</td>
+        <td>${s ? `<b style="color:${s[1]}">${s[0]}</b>` : ''}${x.msg ? `<div class="di-small">${esc(x.msg)}</div>` : ''}${x.at ? `<div class="di-small">${when(x.at)}${x.by ? ' · ' + esc(x.by) : ''}</div>` : ''}</td>
+        <td>${x.can_restore ? `<button class="btn btn-secondary btn-sm" onclick="restoreKeyId('${esc(x.inv_no)}')">Restore</button>` : ''}</td></tr>`; }).join('') + '</tbody>'
+        : `<tr><td class="muted" style="padding:.8rem">No invoices in these dates.</td></tr>`;
+}
+
+function kidTicked() { return [...document.querySelectorAll('.kid-tick')].filter(c => c.checked).map(c => _kid[+c.dataset.i].inv_no); }
+
+async function removeKeyId(test) {
+    let nos = kidTicked();
+    if (!nos.length) return showToast('Tick at least one invoice (Show invoices first)', 'danger');
+    if (test) nos = nos.slice(0, 1);
+    if (!await confirmBox('Remove TAFE Key ID from Tally', test
+        ? `Invoice ${nos[0]} will be changed in Tally: only its TAFE Key ID is emptied. Check it in Tally afterwards.`
+        : `${nos.length} invoices will be changed in Tally: only their TAFE Key ID is emptied. Each one is kept in the hub first, so Restore can put it back.`)) return;
+    const btns = ['btn-kid', 'btn-kid-test'].map(id => document.getElementById(id));
+    btns.forEach(b => b.disabled = true);
+    document.getElementById('kid-log').textContent = '';
+    let done = 0, bad = 0;
+    try {
+        const plan = await apiJson('/api/drinv/keyid/plan', 'POST', { nos });
+        if (plan.unknown.length) logLine(`No date known for (pull from Tally first): ${plan.unknown.join(', ')}`, 'kid-log');
+        for (const q of plan.requests) {
+            logLine(`${dmy(q.date)}: reading ${q.want.length} invoice(s) from Tally…`, 'kid-log');
+            let prep;
+            try { prep = await apiJson('/api/drinv/keyid/prepare', 'POST', Object.assign({ date: q.date, want: q.want }, await tallyAnswer(q.xml))); }
+            catch (e) { logLine(`  ${e.message}`, 'kid-log'); bad++; if (e.message === BRIDGE_HELP) break; continue; }
+            if (prep.missing.length) logLine(`  not found in Tally's Day Book: ${prep.missing.join(', ')}`, 'kid-log');
+            if (prep.no_key.length) logLine(`  no key in Tally already: ${prep.no_key.join(', ')}`, 'kid-log');
+            for (const it of prep.items) {
+                try {
+                    const text = await tallyCall(it.xml);
+                    const r = await apiJson('/api/drinv/keyid/result', 'POST', { inv_no: it.inv_no, text });
+                    if (r.ok) done++; else bad++;
+                    logLine(`  ${it.inv_no}: ${r.ok ? 'changed in Tally' : 'Tally refused - ' + r.error}`, 'kid-log');
+                } catch (e) { bad++; logLine(`  ${it.inv_no}: ${e.message}`, 'kid-log'); }
+            }
+            if (prep.items.length) {
+                try {
+                    const v = await apiJson('/api/drinv/keyid/verify', 'POST', Object.assign({ date: q.date, want: prep.items.map(x => x.inv_no) }, await tallyAnswer(q.xml)));
+                    v.checked.forEach(c => logLine(`  check ${c.inv_no}: ${c.msg}`, 'kid-log'));
+                    if (v.checked.some(c => c.status === 'error')) { logLine('Stopped: a check failed. Look at the invoice in Tally, use Restore if needed.', 'kid-log'); bad++; break; }
+                } catch (e) { logLine(`  check: ${e.message}`, 'kid-log'); }
+            }
+        }
+        showToast(`TAFE Key ID removed from ${done} invoice(s)${bad ? `, ${bad} problem(s) - see the log` : ''}`, bad ? 'danger' : 'success', 9000);
+    } catch (e) { showToast(e.message, 'danger', 9000); }
+    btns.forEach(b => b.disabled = false);
+    loadKeyId();
+}
+
+async function restoreKeyId(no) {
+    if (!await confirmBox('Restore invoice', `Put ${no} back in Tally exactly as it was before the key was removed?`)) return;
+    try {
+        const p = await apiJson('/api/drinv/keyid/restore-plan', 'POST', { nos: [no] });
+        for (const it of p.items) {
+            const r = await apiJson('/api/drinv/keyid/result', 'POST', { inv_no: it.inv_no, text: await tallyCall(it.xml), restore: true });
+            showToast(r.ok ? `${no} put back as it was` : `Tally refused: ${r.error}`, r.ok ? 'success' : 'danger', 9000);
+        }
+    } catch (e) { showToast(e.message, 'danger', 9000); }
+    loadKeyId();
+}
+
 // ---------- Delivery challans from Tally (Admin)
 async function loadDC() {
     let r;
