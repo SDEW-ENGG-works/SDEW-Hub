@@ -39,6 +39,27 @@ REPLACE = {"omit": "", "space": EMPTY.replace("></UDF:APPUNIQUEID>", "> </UDF:AP
 VOUCHER = re.compile(r"<VOUCHER\b([^>]*)>(.*?)</VOUCHER>", re.S)
 
 
+_VTOK = re.compile(r"<VOUCHER(\s[^>]*)?>|</VOUCHER>")
+
+
+def _iter_vouchers(text):
+    """(attrs, body) of each top-level <VOUCHER> in Tally's answer; a voucher nested in another one, or a
+    self-closed <VOUCHER .../>, does not end the outer one early (a plain regex can swallow the next voucher)."""
+    depth, start, attrs = 0, None, ""
+    for m in _VTOK.finditer(text or ""):
+        if m.group(0).startswith("</"):
+            if depth:
+                depth -= 1
+                if depth == 0:
+                    yield attrs, text[start:m.start()]
+            continue
+        if m.group(0).endswith("/>"):
+            continue
+        if depth == 0:
+            attrs, start = m.group(1) or "", m.end()
+        depth += 1
+
+
 def _gz(text):
     return base64.b64encode(gzip.compress(text.encode("utf-8"), 6)).decode("ascii")
 
@@ -142,7 +163,7 @@ def locate_request(nos):
 <ID>SDEWHubKeyIdFind</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>{_company_var(cfg.get("company"))}
 <SVFROMDATE TYPE="Date">01-Apr-{fy}</SVFROMDATE><SVTODATE TYPE="Date">31-Mar-{fy + 1}</SVTODATE></STATICVARIABLES>
 <TDL><TDLMESSAGE><COLLECTION NAME="SDEWHubKeyIdFind" ISMODIFY="No"><TYPE>Voucher</TYPE>
-<FETCH>Date, VoucherNumber, VoucherTypeName, IsCancelled, IsOptional</FETCH><FILTER>SDEWHubKeyIdNos</FILTER></COLLECTION>
+<FETCH>Date, VoucherNumber, VoucherTypeName, IsCancelled, IsOptional, IsPostDated, IsDeleted, GUID, MasterID, AlterID</FETCH><FILTER>SDEWHubKeyIdNos</FILTER></COLLECTION>
 <SYSTEM TYPE="Formulae" NAME="SDEWHubKeyIdNos">{cond}</SYSTEM>
 </TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"""
 
@@ -156,16 +177,18 @@ def locate(nos, text):
     if err:
         raise ValueError("Tally said: " + html.unescape(err.group(1)).strip())
     seen = []
-    for m in VOUCHER.finditer(text or ""):
-        attrs, body = m.group(1), m.group(2)
+    for attrs, body in _iter_vouchers(text):
         no = _tag(body, "VOUCHERNUMBER")
         vt = _tag(body, "VOUCHERTYPENAME") or html.unescape((re.search(r'VCHTYPE="([^"]*)"', attrs) or [None, ""])[1])
         d = re.sub(r"\D", "", _tag(body, "DATE"))
         if len(d) == 8:
             seen.append(dict(no=no, vt=vt, date=f"{d[:4]}-{d[4:6]}-{d[6:]}",
                              cancelled=_tag(body, "ISCANCELLED").lower() == "yes",
-                             optional=_tag(body, "ISOPTIONAL").lower() == "yes"))
-    by_date, absent, notes, con = {}, [], {}, get_db()
+                             optional=_tag(body, "ISOPTIONAL").lower() == "yes",
+                             postdated=_tag(body, "ISPOSTDATED").lower() == "yes",
+                             guid=_tag(body, "GUID") or (re.search(r'REMOTEID="([^"]*)"', attrs) or [None, ""])[1],
+                             mid=_tag(body, "MASTERID"), alt=_tag(body, "ALTERID")))
+    by_date, absent, notes, con, where, guids = {}, [], {}, get_db(), {}, {}
     for n in nos:
         hits = [x for x in seen if _norm(x["no"]) == _norm(n) and (x["vt"] == cfg["vtype"] or not x["vt"])]
         hits = hits or [x for x in seen if _norm(x["no"]) == _norm(n) and _sales(x["vt"])]
@@ -178,6 +201,10 @@ def locate(nos, text):
                 f"{x['no']} {x['vt']} on {x['date']}" for x in hits) + " - not changed, check in Tally"
             continue
         x = hits[0]
+        where[n] = (f"in Tally: {x['no']}, {x['vt']}, dated {x['date']}" + (f", Tally id {x['mid']}" if x["mid"] else "")
+                    + (", OPTIONAL" if x["optional"] else "") + (", POST-DATED" if x["postdated"] else ""))
+        if x["guid"]:
+            guids[n] = x["guid"]
         if x["cancelled"]:
             notes[n] = "cancelled in Tally - left alone"
             continue
@@ -186,8 +213,6 @@ def locate(nos, text):
             extra.append(f"number in Tally {x['no']}")
         if x["vt"] and x["vt"] != cfg["vtype"]:
             extra.append(f"type {x['vt']}")
-        if x["optional"]:
-            extra.append("optional voucher")
         hub = one("SELECT vdate FROM gp_tally_vouchers WHERE vno=? AND vtype=? ORDER BY vdate DESC LIMIT 1",
                   (n, cfg["vtype"])) or one("SELECT inv_date vdate FROM drinv_drafts WHERE inv_no=?", (n,))
         if hub and hub["vdate"] and hub["vdate"] != x["date"]:
@@ -199,10 +224,10 @@ def locate(nos, text):
     con.commit()
     reqs = [dict(date=d, want=w, xml=daybook_request(cfg["company"], date.fromisoformat(d), date.fromisoformat(d)))
             for d, w in sorted(by_date.items())]
-    return dict(requests=reqs, absent=absent, notes=notes, read=len(seen))
+    return dict(requests=reqs, absent=absent, notes=notes, where=where, guids=guids, read=len(seen))
 
 
-def _vouchers(text, want, vtype, info=None):
+def _vouchers(text, want, vtype, info=None, guids=None):
     """{invoice no: (attrs, body)} for the wanted invoices in a Day Book answer.
 
     Numbers are matched without spaces / case. A wanted invoice found only under another voucher type, or only by
@@ -210,10 +235,10 @@ def _vouchers(text, want, vtype, info=None):
     a note, plus what the answer held, so a "not found" can say why."""
     want = list(dict.fromkeys(want))
     by_norm = {_norm(w): w for w in want}
+    by_guid = {g: w for w, g in (guids or {}).items() if g and w in want}
     found, other, by_base, types, same_type = {}, {}, {}, {}, []
     count = 0
-    for m in VOUCHER.finditer(text or ""):
-        attrs, body = m.group(1), m.group(2)
+    for attrs, body in _iter_vouchers(text):
         count += 1
         no = _tag(body, "VOUCHERNUMBER")
         vt = _tag(body, "VOUCHERTYPENAME") or html.unescape(re.search(r'VCHTYPE="([^"]*)"', attrs).group(1)
@@ -221,6 +246,10 @@ def _vouchers(text, want, vtype, info=None):
         types[vt or "?"] = types.get(vt or "?", 0) + 1
         if vt == vtype:
             same_type.append(no)
+        rid = (re.search(r'REMOTEID="([^"]*)"', attrs) or [None, ""])[1] or _tag(body, "GUID")
+        if rid and rid in by_guid and by_guid[rid] not in found:
+            found[by_guid[rid]] = (attrs, body)          # Tally's own id: the surest match
+            continue
         w = by_norm.get(_norm(no))
         if w:
             if not vt or vt == vtype:
@@ -260,10 +289,10 @@ def _vouchers(text, want, vtype, info=None):
 
 
 # ---------------------------------------------------------------- 3. the Alter for each invoice
-def prepare(day, want, text, user="", method="omit"):
+def prepare(day, want, text, user="", method="omit", guids=None):
     cfg = service.config()
     info = {}
-    found = _vouchers(text, want, cfg["vtype"], info)
+    found = _vouchers(text, want, cfg["vtype"], info, guids)
     con = get_db()
     now = datetime.now().isoformat(timespec="seconds")
     items, no_key, missing = [], [], [n for n in want if n not in found]
@@ -291,19 +320,37 @@ def prepare(day, want, text, user="", method="omit"):
                 day=dict(vouchers=info.get("count", 0), types=info.get("types", {}), near=info.get("near", {})))
 
 
-def daybook(day):
-    """The Day Book request for one date (used to look for an invoice on the days around its date)."""
+def register_request(day):
+    """Tally's Voucher Register of the sales voucher type for one date: the same full vouchers as the Day Book,
+    asked for another way (read when the Day Book leaves an invoice out)."""
+    from ..grin.services.tally import _company_var, _tdate
+    cfg = service.config()
+    d = _tdate(date.fromisoformat(day))
+    return f"""<ENVELOPE>
+ <HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Data</TYPE><ID>Voucher Register</ID></HEADER>
+ <BODY><DESC><STATICVARIABLES>
+   <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>{_company_var(cfg.get("company"))}
+   <SVFROMDATE TYPE="Date">{d}</SVFROMDATE><SVTODATE TYPE="Date">{d}</SVTODATE>
+   <VOUCHERTYPENAME>{html.escape(cfg["vtype"])}</VOUCHERTYPENAME>
+   <EXPLODEFLAG>Yes</EXPLODEFLAG>
+ </STATICVARIABLES></DESC></BODY>
+</ENVELOPE>"""
+
+
+def daybook(day, kind="daybook"):
+    """The Day Book (or Voucher Register) request for one date."""
     from ..grin.services.tally import daybook_request
     cfg = service.config()
     d = date.fromisoformat(day)
-    return dict(date=day, xml=daybook_request(cfg["company"], d, d))
+    xml = register_request(day) if kind == "register" else daybook_request(cfg["company"], d, d)
+    return dict(date=day, kind=kind, xml=xml)
 
 
-def find(want, text):
+def find(want, text, guids=None):
     """Which of the wanted invoices this Day Book answer holds."""
     cfg = service.config()
     info = {}
-    found = _vouchers(text, want, cfg["vtype"], info)
+    found = _vouchers(text, want, cfg["vtype"], info, guids)
     return dict(found=sorted(found), notes=info.get("notes", {}), vouchers=info.get("count", 0))
 
 
@@ -333,9 +380,9 @@ def result(no, text, restore=False, method=""):
 
 
 # ---------------------------------------------------------------- 5. read back
-def verify(day, want, text):
+def verify(day, want, text, guids=None):
     cfg = service.config()
-    found = _vouchers(text, want, cfg["vtype"])
+    found = _vouchers(text, want, cfg["vtype"], None, guids)
     con = get_db()
     now = datetime.now().isoformat(timespec="seconds")
     out = []

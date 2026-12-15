@@ -245,7 +245,7 @@ def keyid_prepare(req):
     from .. import auth
     b = req.json or {}
     who = (auth.current(req.cookie) or {}).get("user") or ""
-    return keyid.prepare(b.get("date") or "", b.get("want") or [], _body_text(b), who, b.get("method") or "omit")
+    return keyid.prepare(b.get("date") or "", b.get("want") or [], _body_text(b), who, b.get("method") or "omit", b.get("guids") or {})
 
 
 @route("POST", r"/api/keyid/result")
@@ -259,7 +259,7 @@ def keyid_result(req):
 def keyid_verify(req):
     _admin(req)
     b = req.json or {}
-    return keyid.verify(b.get("date") or "", b.get("want") or [], _body_text(b))
+    return keyid.verify(b.get("date") or "", b.get("want") or [], _body_text(b), b.get("guids") or {})
 
 
 @route("POST", r"/api/keyid/locate-request")
@@ -284,14 +284,15 @@ def keyid_locate(req):
 @route("POST", r"/api/keyid/daybook")
 def keyid_daybook(req):
     _admin(req)
-    return keyid.daybook((req.json or {}).get("date") or "")
+    b = req.json or {}
+    return keyid.daybook(b.get("date") or "", b.get("kind") or "daybook")
 
 
 @route("POST", r"/api/keyid/find")
 def keyid_find(req):
     _admin(req)
     b = req.json or {}
-    return keyid.find(b.get("want") or [], _body_text(b))
+    return keyid.find(b.get("want") or [], _body_text(b), b.get("guids") or {})
 
 
 @route("POST", r"/api/keyid/restore-plan")
