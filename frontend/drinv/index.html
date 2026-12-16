@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
     <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
     <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
-    <link rel="stylesheet" href="css/40-drinv.css?v=6bf6158ddf">
+    <link rel="stylesheet" href="css/40-drinv.css?v=9a159a7261">
     <link rel="stylesheet" href="/css/hub.css?v=70974218c3">
     <script src="/js/hubbar.js?v=ae39571bb4"></script>
 </head>
@@ -194,10 +194,11 @@
                 <div class="di-bar stk-bar">
                     <div class="stk-chips" id="drc-plants"></div>
                     <div class="stk-chips" id="drc-show"></div>
-                    <span class="sp"></span>
+                </div>
+                <div class="di-bar stk-bar drc-filters">
                     <input class="stk-search" placeholder="Search DR, part, PO, invoice" oninput="DRC.q=this.value;renderDrCopies()">
-                    <label class="di-small" title="Issue date, or the invoice date for Sent to Tally">From <input type="date" id="drc-from" onchange="loadDrCopies()"></label>
-                    <label class="di-small">To <input type="date" id="drc-to" onchange="loadDrCopies()"></label>
+                    <label class="drc-date" title="Issue date, or the invoice date for Sent to Tally">From <input type="date" id="drc-from" onchange="loadDrCopies()"></label>
+                    <label class="drc-date">To <input type="date" id="drc-to" onchange="loadDrCopies()"></label>
                 </div>
                 <div class="di-small" id="drc-sel" style="margin:.3rem 0"></div>
                 <div class="table-wrapper"><table class="data-table compact stk-table" id="drc-table"></table></div>
