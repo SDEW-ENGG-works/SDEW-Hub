@@ -245,21 +245,54 @@ def keyid_prepare(req):
     from .. import auth
     b = req.json or {}
     who = (auth.current(req.cookie) or {}).get("user") or ""
-    return keyid.prepare(b.get("date") or "", b.get("want") or [], _body_text(b), who)
+    return keyid.prepare(b.get("date") or "", b.get("want") or [], _body_text(b), who, b.get("method") or "omit", b.get("guids") or {})
 
 
 @route("POST", r"/api/keyid/result")
 def keyid_result(req):
     _admin(req)
     b = req.json or {}
-    return keyid.result(b.get("inv_no") or "", b.get("text") or "", bool(b.get("restore")))
+    return keyid.result(b.get("inv_no") or "", b.get("text") or "", bool(b.get("restore")), b.get("method") or "")
 
 
 @route("POST", r"/api/keyid/verify")
 def keyid_verify(req):
     _admin(req)
     b = req.json or {}
-    return keyid.verify(b.get("date") or "", b.get("want") or [], _body_text(b))
+    return keyid.verify(b.get("date") or "", b.get("want") or [], _body_text(b), b.get("guids") or {})
+
+
+@route("POST", r"/api/keyid/locate-request")
+def keyid_locate_request(req):
+    _admin(req)
+    nos = (req.json or {}).get("nos") or []
+    if not nos:
+        raise ApiError("Pick at least one invoice")
+    return dict(xml=keyid.locate_request(nos))
+
+
+@route("POST", r"/api/keyid/locate")
+def keyid_locate(req):
+    _admin(req)
+    b = req.json or {}
+    try:
+        return keyid.locate(b.get("nos") or [], _body_text(b))
+    except ValueError as e:
+        raise ApiError(str(e))
+
+
+@route("POST", r"/api/keyid/daybook")
+def keyid_daybook(req):
+    _admin(req)
+    b = req.json or {}
+    return keyid.daybook(b.get("date") or "", b.get("kind") or "daybook")
+
+
+@route("POST", r"/api/keyid/find")
+def keyid_find(req):
+    _admin(req)
+    b = req.json or {}
+    return keyid.find(b.get("want") or [], _body_text(b), b.get("guids") or {})
 
 
 @route("POST", r"/api/keyid/restore-plan")
@@ -333,7 +366,8 @@ def tally_next(req):
 def assign_numbers(req):
     b = req.json or {}
     try:
-        r = service.assign_from_tally(service.own_ids(b.get("ids") or [], _owner(req)), _text(b))
+        r = service.assign_from_tally(service.own_ids(b.get("ids") or [], _owner(req)), _text(b),
+                                      strict=bool(b.get("strict")))
     except ValueError as e:
         raise ApiError(str(e))
     return r
@@ -385,4 +419,28 @@ def sticker_settings(req):
 def sticker_print(req):
     keys = [k for k in (req.arg("keys") or "").split(",") if k]
     html = _stk_err(_stk.print_html, keys, req.arg("mode") or "print")
+    return Response(html.encode("utf-8"), content_type="text/html; charset=utf-8")
+
+
+# ---------------------------------------------------------------- DR copies (TAFE's Delivery Request page, DR copies tab)
+from . import drcopy as _drc  # noqa: E402
+
+
+@route("GET", r"/api/drcopies")
+def drcopies(req):
+    return _drc.listing(req.arg("since") or "", req.arg("until") or "")
+
+
+@route("POST", r"/api/drcopies/printed")
+def drcopies_printed(req):
+    b = req.json or {}
+    if b.get("undo"):
+        return _drc.unmark(b.get("nos") or [])
+    return _stk_err(_drc.mark_printed, b.get("nos") or [])
+
+
+@route("GET", r"/api/drcopies/print")
+def drcopies_print(req):
+    nos = [k for k in (req.arg("nos") or "").split(",") if k]
+    html = _stk_err(_drc.print_html, nos, req.arg("mode") or "print")
     return Response(html.encode("utf-8"), content_type="text/html; charset=utf-8")

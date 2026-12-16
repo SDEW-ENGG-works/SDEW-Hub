@@ -471,7 +471,13 @@ async function sendToTally() {
     try {
         // invoice numbers straight from Tally: its last number now (invoices typed by hand included) + 1, 2, ...
         logLine('Asking Tally for its last invoice number…');
-        const nr = await apiJson('/api/drinv/assign-numbers', 'POST', Object.assign({ ids }, await tallyAnswer((await api('/api/drinv/numbers-request')).xml)));
+        let nr;
+        try { nr = await apiJson('/api/drinv/assign-numbers', 'POST', Object.assign({ ids, strict: true }, await tallyAnswer((await api('/api/drinv/numbers-request')).xml))); }
+        catch (e) {
+            logLine(e.message);
+            showToast(e.message.startsWith('Not sent') ? 'Not sent: Tally already has that invoice number - see the log' : e.message, 'danger', 12000);
+            btn.disabled = false; return;
+        }
         logLine(`Tally's last invoice: ${nr.last || '—'}` + (nr.changed.length
             ? `. Numbered: ${nr.changed.map(c => (c.old ? c.old + ' → ' : '') + c.new).join(', ')}` : '. Numbers kept.'));
         document.getElementById('tally-last').textContent = nr.last ? `Tally's last: ${nr.last}` : '';
@@ -618,17 +624,60 @@ async function removeKeyId(test) {
     document.getElementById('kid-log').textContent = '';
     let done = 0, bad = 0;
     try {
-        const plan = await apiJson('/api/drinv/keyid/plan', 'POST', { nos });
-        if (plan.unknown.length) logLine(`No date known for (pull from Tally first): ${plan.unknown.join(', ')}`, 'kid-log');
-        for (const q of plan.requests) {
+        // find each invoice in Tally by its number (whole year), so the Day Book is read on the date Tally has
+        logLine(`Finding ${nos.length} invoice(s) in Tally by number…`, 'kid-log');
+        let plan;
+        try {
+            const lr = await apiJson('/api/drinv/keyid/locate-request', 'POST', { nos });
+            plan = await apiJson('/api/drinv/keyid/locate', 'POST', Object.assign({ nos }, await tallyAnswer(lr.xml)));
+            Object.entries(plan.where || {}).forEach(([n, t]) => logLine(`  ${n}: ${t}`, 'kid-log'));
+            Object.entries(plan.notes || {}).forEach(([n, t]) => logLine(`  ${n}: ${t}`, 'kid-log'));
+            if (plan.absent.length) { bad += plan.absent.length; logLine(`  not in Tally at all this year (deleted, or another company is open): ${plan.absent.join(', ')}`, 'kid-log'); }
+        } catch (e) {
+            if (e.message === BRIDGE_HELP) throw e;
+            logLine(`  could not search by number (${e.message}) - using the dates kept in the hub`, 'kid-log');
+            plan = await apiJson('/api/drinv/keyid/plan', 'POST', { nos });
+            if (plan.unknown.length) logLine(`No date known for (pull from Tally first): ${plan.unknown.join(', ')}`, 'kid-log');
+        }
+        const guids = plan.guids || {};
+        const queue = plan.requests.slice(), searched = new Set();
+        while (queue.length) {
+            const q = queue.shift();
             let want = q.want, stop = false;
             for (const method of KID_METHODS) {
                 if (!want.length) break;
                 logLine(`${dmy(q.date)}: reading ${want.length} invoice(s) from Tally… (way: ${KID_HOW[method]})`, 'kid-log');
                 let prep;
-                try { prep = await apiJson('/api/drinv/keyid/prepare', 'POST', Object.assign({ date: q.date, want, method }, await tallyAnswer(q.xml))); }
+                try { prep = await apiJson('/api/drinv/keyid/prepare', 'POST', Object.assign({ date: q.date, want, method, guids }, await tallyAnswer(q.xml))); }
                 catch (e) { logLine(`  ${e.message}`, 'kid-log'); bad++; stop = e.message === BRIDGE_HELP; break; }
-                if (prep.missing.length) logLine(`  not found in Tally's Day Book: ${prep.missing.join(', ')}`, 'kid-log');
+                Object.entries(prep.notes || {}).forEach(([n, t]) => logLine(`  ${n}: ${t}`, 'kid-log'));
+                if (prep.missing.length) {
+                    const d = prep.day || {};
+                    logLine(`  not on ${dmy(q.date)} in Tally's Day Book: ${prep.missing.join(', ')} (Tally gave ${d.vouchers || 0} voucher(s) that day` +
+                        `${Object.keys(d.types || {}).length ? ': ' + Object.entries(d.types).map(([t, c]) => `${c} ${t}`).join(', ') : ''})`, 'kid-log');
+                    Object.entries(d.near || {}).forEach(([n, l]) => l.length && logLine(`    nearest numbers that day: ${l.join(', ')}`, 'kid-log'));
+                    if (!d.vouchers) logLine('    Tally gave nothing for that day: is the right company open in Tally, and is that date in its period?', 'kid-log');
+                    // read it another way: Tally's Voucher Register of that day, then the Day Book of the days around
+                    let left = prep.missing.filter(n => !searched.has(n));
+                    left.forEach(n => searched.add(n));
+                    const tries = [[0, 'register'], [1, 'daybook'], [-1, 'daybook'], [2, 'daybook'], [-2, 'daybook'], [3, 'daybook'], [-3, 'daybook']];
+                    for (const [off, kind] of tries) {
+                        if (!left.length) break;
+                        const day = new Date(q.date + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + off);
+                        const iso = day.toISOString().slice(0, 10);
+                        let f;
+                        try {
+                            const db = await apiJson('/api/drinv/keyid/daybook', 'POST', { date: iso, kind });
+                            f = await apiJson('/api/drinv/keyid/find', 'POST', Object.assign({ want: left, guids }, await tallyAnswer(db.xml)));
+                            if (f.found.length) {
+                                logLine(`  found ${kind === 'register' ? "in Tally's Voucher Register" : ''} on ${dmy(iso)}: ${f.found.join(', ')}`, 'kid-log');
+                                queue.unshift({ date: iso, want: f.found, xml: db.xml });
+                                left = left.filter(n => !f.found.includes(n));
+                            } else if (kind === 'register') logLine(`  not in Tally's Voucher Register of ${dmy(iso)} either (${f.vouchers} voucher(s))`, 'kid-log');
+                        } catch (e) { logLine(`  looking on ${dmy(iso)}: ${e.message}`, 'kid-log'); if (kind !== 'register') break; }
+                    }
+                    if (left.length) { bad += left.length; logLine(`  not in Tally 3 days either side either: ${left.join(', ')}. Open it in Tally and check its number, date and voucher type.`, 'kid-log'); }
+                }
                 if (prep.no_key.length) logLine(`  no key in Tally already: ${prep.no_key.join(', ')}`, 'kid-log');
                 const sent = [];
                 for (const it of prep.items) {
@@ -641,7 +690,7 @@ async function removeKeyId(test) {
                 }
                 if (!sent.length) break;
                 let v;
-                try { v = await apiJson('/api/drinv/keyid/verify', 'POST', Object.assign({ date: q.date, want: sent }, await tallyAnswer(q.xml))); }
+                try { v = await apiJson('/api/drinv/keyid/verify', 'POST', Object.assign({ date: q.date, want: sent, guids }, await tallyAnswer(q.xml))); }
                 catch (e) { logLine(`  check: ${e.message}`, 'kid-log'); bad++; break; }
                 v.checked.forEach(c => logLine(`  check ${c.inv_no}: ${c.msg}`, 'kid-log'));
                 done += v.checked.filter(c => c.status === 'removed').length;
@@ -739,6 +788,7 @@ function switchView(name) {
     else if (name === 'history') loadHistory();
     else if (name === 'admin') { loadStructure(); loadDC(); }
     else if (name === 'stickers') loadStickers();
+    else if (name === 'drcopies') loadDrCopies();
 }
 
 (function () {
@@ -752,7 +802,7 @@ loadStructure();
 document.getElementById('dc-to').value = todayIso();
 {
     const tab = location.hash.replace('#', '');
-    if (['history', 'admin', 'stickers'].includes(tab) && document.getElementById(`nav-${tab}-btn`).style.display !== 'none') switchView(tab);
+    if (['history', 'admin', 'stickers', 'drcopies'].includes(tab) && document.getElementById(`nav-${tab}-btn`).style.display !== 'none') switchView(tab);
 }
 
 // Enter (or Tab) in Total -> Pkgs -> Pcs -> crate nos -> the next invoice's Total, like a form: the value is
