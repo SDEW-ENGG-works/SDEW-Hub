@@ -382,6 +382,14 @@ def store(invoices, company, source="Tally"):
                         "VALUES(?,?,?,?,?,?,?,?)", (inv["inv_key"], ln["seq"], ln["part"], ln["item_name"],
                                                      ln["qty"], ln["rate"], ln["amount"], ln["order_no"]))
     con.commit()
+    try:                                   # the same TAFE invoices into the Supplementary Bill's Sales Register
+        from ...supp.services import tally_sales
+        from .defaults import plants
+        n = tally_sales.sync(invoices, {p["party"] for p in plants()})
+        if n:
+            _log(f"Sales Register (Supplementary Bill) updated from Tally: {n} invoice lines")
+    except Exception as e:  # noqa: BLE001 - never stops the pull
+        _log(f"Sales Register not updated from Tally ({e})")
 
 
 def months(d1, d2):

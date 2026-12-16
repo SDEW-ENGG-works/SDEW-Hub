@@ -11,7 +11,7 @@ async function loadSources(keepTallyLog) {
             <dt>Companies</dt><dd>${t.companies.length ? esc(t.companies.map(c => c.name + (c.location ? ` (${c.location})` : '')).join(', ')) : 'the company open in Tally'}</dd>
             <dt>Pulled from Tally</dt><dd>${t.n ? `${inr(t.n, 0)} invoices, ${dmy(t.first)} to ${dmy(t.last)} · ${esc(when(t.pulled))}` : 'not yet'}</dd>
             <dt>Ledgers and stock</dt><dd>${booksLine(t.books)}</dd>
-            <dt>Sales Register upload</dt><dd>${s.sales.n ? `${inr(s.sales.n, 0)} TAFE invoices, ${dmy(s.sales.first)} to ${dmy(s.sales.last)}` : 'none'}</dd>
+            <dt>Sales Register</dt><dd>${s.sales.n ? `${inr(s.sales.n, 0)} TAFE invoices, ${dmy(s.sales.first)} to ${dmy(s.sales.last)}` : 'none'}${s.tally.last && (!s.sales.last || s.sales.last < s.tally.last) ? `<div class="hint">Tally is pulled up to ${dmy(s.tally.last)}. <button class="btn btn-sm btn-secondary" onclick="salesFromTally(this)">Fill from the Tally pull</button></div>` : '<div class="hint">Kept up to date by every Pull from Tally</div>'}</dd>
             `;
         if (!keepTallyLog) showTally(t.status);
         tallyLiveLine();
@@ -427,4 +427,14 @@ function openGrinWindow() {
         if (_grinWin) _grinWin.focus();
     } catch (e) { _grinWin = null; }
     if (!_grinWin) showToast('Allow pop-ups for this site to see the browser window (the live view is also on this page).', 'info', 7000);
+}
+
+// fills the Supplementary Bill's Sales Register with the TAFE invoices already pulled from Tally
+async function salesFromTally(btn) {
+    btn.disabled = true; btn.textContent = 'Filling…';
+    try {
+        const r = await apiJson('/api/grin/sales-from-tally', 'POST', {});
+        showToast(`Sales Register: ${r.lines} lines from ${r.invoices} Tally invoices after ${dmy(r.since || '')}`, 'success');
+    } catch (e) { showToast(e.message, 'danger'); }
+    location.reload();
 }

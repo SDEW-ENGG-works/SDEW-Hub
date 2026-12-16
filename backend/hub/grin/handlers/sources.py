@@ -88,6 +88,16 @@ def _grin_portal(grin_portal):
     return dict(available=grin_portal.available(), method=grin_portal.method(), **grin_portal.STATUS)
 
 
+@route("POST", r"/api/sales-from-tally")
+def sales_from_tally(req):
+    """Supplementary Bill's Sales Register filled from the TAFE invoices already pulled from Tally."""
+    from ...supp.services import tally_sales
+    r = tally_sales.backfill({p["party"] for p in plants()})
+    from ...db import log
+    log("grin", "Sales Register from Tally", f"{r.get('lines', 0)} lines of {r.get('invoices', 0)} invoices after {r.get('since')}")
+    return r
+
+
 @route("POST", r"/api/tally/test")
 def tally_test(req):
     if config.ON_VERCEL:
