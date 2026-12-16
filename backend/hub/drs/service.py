@@ -67,7 +67,9 @@ def parse(data):
     for r in range(1, sh.nrows):
         v = sh.row_values(r)
         d = {k: v[i] if i < len(v) else "" for k, i in idx.items()}
+        raw = {k: str(d.get(k) or "").strip() for k in ("departure", "arrival")}   # with the time, for DR copies
         d = {k: (_num(x) if k in NUMS else _iso(x) if k in DATES else _txt(x)) for k, x in d.items()}
+        d["dep_at"], d["arr_at"] = raw["departure"], raw["arrival"]
         if not d.get("dr_no"):
             continue
         d["status"] = (d.get("status") or "").upper()
@@ -84,7 +86,7 @@ def store(plant, d1, d2, data_rows):
                 (plant, d1.isoformat(), d2.isoformat()))
     cols = ["dr_no", "part", "plant", "issue_date", "issue_time", "order_no", "po_line", "part_name", "bin",
             "req_units", "unit_size", "qty", "inv_qty", "bal_qty", "gap_reason", "status", "delivery_type",
-            "departure", "arrival", "closed_on", "fetched_at"]
+            "departure", "arrival", "closed_on", "fetched_at", "dep_at", "arr_at"]
     seen = set()
     batch = []
     for r in data_rows:

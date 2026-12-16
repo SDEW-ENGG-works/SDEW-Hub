@@ -788,6 +788,7 @@ function switchView(name) {
     else if (name === 'history') loadHistory();
     else if (name === 'admin') { loadStructure(); loadDC(); }
     else if (name === 'stickers') loadStickers();
+    else if (name === 'drcopies') loadDrCopies();
 }
 
 (function () {
@@ -801,7 +802,7 @@ loadStructure();
 document.getElementById('dc-to').value = todayIso();
 {
     const tab = location.hash.replace('#', '');
-    if (['history', 'admin', 'stickers'].includes(tab) && document.getElementById(`nav-${tab}-btn`).style.display !== 'none') switchView(tab);
+    if (['history', 'admin', 'stickers', 'drcopies'].includes(tab) && document.getElementById(`nav-${tab}-btn`).style.display !== 'none') switchView(tab);
 }
 
 // Enter (or Tab) in Total -> Pkgs -> Pcs -> crate nos -> the next invoice's Total, like a form: the value is

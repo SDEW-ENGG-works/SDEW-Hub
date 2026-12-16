@@ -420,3 +420,27 @@ def sticker_print(req):
     keys = [k for k in (req.arg("keys") or "").split(",") if k]
     html = _stk_err(_stk.print_html, keys, req.arg("mode") or "print")
     return Response(html.encode("utf-8"), content_type="text/html; charset=utf-8")
+
+
+# ---------------------------------------------------------------- DR copies (TAFE's Delivery Request page, DR copies tab)
+from . import drcopy as _drc  # noqa: E402
+
+
+@route("GET", r"/api/drcopies")
+def drcopies(req):
+    return _drc.listing(req.arg("since") or "", req.arg("until") or "")
+
+
+@route("POST", r"/api/drcopies/printed")
+def drcopies_printed(req):
+    b = req.json or {}
+    if b.get("undo"):
+        return _drc.unmark(b.get("nos") or [])
+    return _stk_err(_drc.mark_printed, b.get("nos") or [])
+
+
+@route("GET", r"/api/drcopies/print")
+def drcopies_print(req):
+    nos = [k for k in (req.arg("nos") or "").split(",") if k]
+    html = _stk_err(_drc.print_html, nos, req.arg("mode") or "print")
+    return Response(html.encode("utf-8"), content_type="text/html; charset=utf-8")
