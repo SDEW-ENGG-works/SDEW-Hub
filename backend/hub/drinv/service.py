@@ -1592,7 +1592,7 @@ def tally_last(text):
     if "<ENVELOPE" not in (text or "").upper():
         raise ValueError("Tally gave no answer for the invoice numbers: " + re.sub(r"\s+", " ", (text or "")[:150]))
     vt = _norm(config()["vtype"])
-    nos, by_dr = set(), {}
+    nos, by_dr, info = set(), {}, {}
     for m in re.finditer(r"<VOUCHER\b([^>]*)>(.*?)</VOUCHER>", text, re.S):
         v = m.group(2)
         t = re.search(r"<VOUCHERTYPENAME[^>]*>(.*?)</VOUCHERTYPENAME>", v, re.S)
@@ -1603,6 +1603,11 @@ def tally_last(text):
         if n:
             no = html.unescape(n.group(1)).strip()
             nos.add(no)
+            dt = re.search(r"<DATE[^>]*>\s*(\d{8})\s*</DATE>", v)
+            pty = re.search(r"<PARTYLEDGERNAME[^>]*>(.*?)</PARTYLEDGERNAME>", v, re.S)
+            info[no] = dict(date=f"{dt.group(1)[:4]}-{dt.group(1)[4:6]}-{dt.group(1)[6:]}" if dt else "",
+                            party=html.unescape(pty.group(1)).strip() if pty else "",
+                            cancelled=bool(re.search(r"<ISCANCELLED[^>]*>\s*Yes", v)))
             nar = re.search(r"<NARRATION[^>]*>(.*?)</NARRATION>", v, re.S)
             canc = re.search(r"<ISCANCELLED[^>]*>\s*Yes", v)
             for dr in re.findall(r"DR\s*(\d{7,9})", html.unescape(nar.group(1)) if nar else ""):
@@ -1626,7 +1631,11 @@ def tally_last(text):
     if not best:
         raise ValueError("No GST SALES NEW invoice found in Tally's answer or in the hub")
     return dict(last=f"{best}{main}", next=f"{best + 1}{main}", numbers=nos, best=best, suffix=main, source=src,
-                count=len(nos), by_dr=by_dr)
+                count=len(nos), by_dr=by_dr, info=info)
+
+
+def _dmy(iso):
+    return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if iso and len(iso) >= 10 else "?"
 
 
 def _clear_others(con, numbers, ids):
@@ -1641,10 +1650,47 @@ def _clear_others(con, numbers, ids):
             con.execute("UPDATE drinv_drafts SET inv_no='' WHERE id=?", (r["id"],))
 
 
-def assign_from_tally(ids, text):
+def number_clash(t, ids):
+    """Send to Tally (16 Dec 2026): the invoices already carry numbers, but Tally has one of them, or numbers past
+    the first one -> a message saying which Tally invoices are in the way (number, date, party), else ''."""
+    suf = t["suffix"]
+    ds = rows(f"SELECT inv_no FROM drinv_drafts WHERE id IN ({','.join('?' * len(ids))}) AND status<>'sent' "
+              "AND inv_no<>''", tuple(ids))
+    mine = sorted(k for k, sf in (_split_no(d["inv_no"]) for d in ds) if k is not None and sf == suf)
+    if not mine:
+        return ""
+    first = mine[0]
+    if t["best"] < first:
+        return ""
+    sent = {(r["inv_no"] or "").strip() for r in rows(
+        "SELECT inv_no FROM drinv_drafts WHERE status='sent' AND inv_no<>''")}
+    foreign = sorted((_split_no(x)[0], x) for x in t["numbers"]
+                     if _split_no(x)[1] == suf and (_split_no(x)[0] or 0) >= first and x not in sent)
+    info = t.get("info") or {}
+    lines = [f"{x} dated {_dmy(info.get(x, {}).get('date'))}"
+             + (f", {info[x]['party']}" if info.get(x, {}).get("party") else "")
+             + (" (cancelled)" if info.get(x, {}).get("cancelled") else "") for _, x in foreign]
+    li = info.get(t["last"], {})
+    msg = (f"Not sent: your invoices start at {first}{suf}, but Tally's last invoice is already {t['last']}"
+           f" dated {_dmy(li.get('date'))}{', ' + li['party'] if li.get('party') else ''}.")
+    if lines:
+        msg += (f" Tally has {len(lines)} invoice(s) from {first}{suf} on that the hub did not make: "
+                + "; ".join(lines[:25]) + ("; ..." if len(lines) > 25 else "") + ".")
+    msg += " Check those in Tally. To go on anyway, press Give numbers to ticked (numbers from Tally's last + 1), then send."
+    return msg
+
+
+def assign_from_tally(ids, text, strict=False):
     """Number the invoices about to be sent from Tally's last number + 1, + 2, ... (in plant / DR order),
-    skipping only a number Tally or an invoice already sent has. -> dict(last, next, changed=[...])."""
+    skipping only a number Tally or an invoice already sent has. -> dict(last, next, changed=[...]).
+    strict (Send to Tally): when the invoices already have numbers and Tally has one of them, stop (ValueError
+    naming Tally's invoices) instead of moving them on."""
     t = tally_last(text)
+    if strict:
+        clash = number_clash(t, ids)
+        if clash:
+            log_event("Send stopped: number already in Tally", clash, [])
+            raise ValueError(clash)
     best, suf = t["best"], t["suffix"]
     used = {_split_no(x)[0] for x in t["numbers"] if _split_no(x)[1] == suf}      # what Tally has NOW
     con = get_db()

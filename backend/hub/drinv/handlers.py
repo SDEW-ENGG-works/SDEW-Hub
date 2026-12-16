@@ -366,7 +366,8 @@ def tally_next(req):
 def assign_numbers(req):
     b = req.json or {}
     try:
-        r = service.assign_from_tally(service.own_ids(b.get("ids") or [], _owner(req)), _text(b))
+        r = service.assign_from_tally(service.own_ids(b.get("ids") or [], _owner(req)), _text(b),
+                                      strict=bool(b.get("strict")))
     except ValueError as e:
         raise ApiError(str(e))
     return r

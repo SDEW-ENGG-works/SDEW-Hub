@@ -471,7 +471,13 @@ async function sendToTally() {
     try {
         // invoice numbers straight from Tally: its last number now (invoices typed by hand included) + 1, 2, ...
         logLine('Asking Tally for its last invoice number…');
-        const nr = await apiJson('/api/drinv/assign-numbers', 'POST', Object.assign({ ids }, await tallyAnswer((await api('/api/drinv/numbers-request')).xml)));
+        let nr;
+        try { nr = await apiJson('/api/drinv/assign-numbers', 'POST', Object.assign({ ids, strict: true }, await tallyAnswer((await api('/api/drinv/numbers-request')).xml))); }
+        catch (e) {
+            logLine(e.message);
+            showToast(e.message.startsWith('Not sent') ? 'Not sent: Tally already has that invoice number - see the log' : e.message, 'danger', 12000);
+            btn.disabled = false; return;
+        }
         logLine(`Tally's last invoice: ${nr.last || '—'}` + (nr.changed.length
             ? `. Numbered: ${nr.changed.map(c => (c.old ? c.old + ' → ' : '') + c.new).join(', ')}` : '. Numbers kept.'));
         document.getElementById('tally-last').textContent = nr.last ? `Tally's last: ${nr.last}` : '';
