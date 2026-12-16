@@ -1,5 +1,5 @@
 // DR copies tab: TAFE's Delivery Request page (TAFE copy + Vendor copy on one A4) for the DRs ticked, printed in bulk.
-const DRC = { data: null, plant: '', show: 'todo', open: 'pending', ticked: new Set(), q: '' };
+const DRC = { data: null, plant: '', show: 'todo', open: 'sent', ticked: new Set(), q: '' };
 const drcEl = id => document.getElementById(id);
 
 // a loading cover over the tab while the hub answers
@@ -24,7 +24,7 @@ function drcShown() {
     const q = DRC.q.trim().toUpperCase();
     return (DRC.data ? DRC.data.drs : []).filter(d =>
         (!DRC.plant || d.plant === DRC.plant) &&
-        (DRC.open === 'all' || d.pending) &&
+        (DRC.open === 'all' || (DRC.open === 'sent' ? d.sent : d.pending)) &&
         (DRC.show === 'all' || (DRC.show === 'todo') === !d.printed_at) &&
         (!q || `${d.dr_no} ${d.parts} ${d.invoices.join(' ')} ${d.lines.map(l => l.part_name + ' ' + l.order_no).join(' ')}`.toUpperCase().includes(q)));
 }
@@ -32,11 +32,12 @@ function drcShown() {
 function renderDrCopies() {
     if (!DRC.data) return;
     const all = DRC.data.drs, list = drcShown();
-    const todo = all.filter(d => !d.printed_at && (DRC.open === 'all' || d.pending));
+    const todo = all.filter(d => !d.printed_at && (DRC.open === 'all' || (DRC.open === 'sent' ? d.sent : d.pending)));
+    const list2 = DRC.open === 'sent' ? [...list].sort((a, b) => (b.sent_date || '').localeCompare(a.sent_date || '') || b.dr_no.localeCompare(a.dr_no)) : list;
     const chip = (grp, k, label) => `<button class="dc-chip ${DRC[grp] === k ? 'on' : ''}" onclick="DRC.${grp}='${k}';renderDrCopies()">${label}</button>`;
     drcEl('drc-plants').innerHTML = chip('plant', '', 'All plants') + DRC.data.plants.map(p =>
         chip('plant', p, `${esc(p)} <b>${todo.filter(d => d.plant === p).length}</b>`)).join('');
-    drcEl('drc-show').innerHTML = chip('open', 'pending', 'Pending DRs') + chip('open', 'all', 'All DRs') + ' '
+    drcEl('drc-show').innerHTML = chip('open', 'sent', `Sent to Tally <b>${all.filter(d => d.sent).length}</b>`) + chip('open', 'pending', 'Pending DRs') + chip('open', 'all', 'All DRs') + ' '
         + chip('show', 'todo', `Not printed <b>${todo.length}</b>`) + chip('show', 'done', 'Printed') + chip('show', 'all', 'All');
     const ticked = list.filter(d => DRC.ticked.has(d.dr_no));
     drcEl('drc-sel').textContent = (ticked.length ? `${ticked.length} DR(s) ticked · ` : '')
@@ -46,11 +47,11 @@ function renderDrCopies() {
     const lines = d => d.lines.map(l => `<div><b>${esc(l.part)}</b> ${esc(l.part_name)} <span class="di-small">· ${esc(l.order_no)} · ${num(l.qty)} nos${l.req != null ? ` (${num(l.req)} × ${num(l.unit_size)} ${esc(l.bin)})` : ''}</span></div>`).join('');
     drcEl('drc-table').innerHTML = `<thead><tr><th><input type="checkbox" onchange="drcTickAll(this.checked)" ${list.length && list.every(d => DRC.ticked.has(d.dr_no)) ? 'checked' : ''}></th>
         <th>DR no</th><th>Issued</th><th>Plant</th><th>Parts</th><th>Status</th><th>Invoice</th><th>Printed</th><th></th></tr></thead><tbody>`
-        + (list.map(d => `<tr class="${d.printed_at ? 'stk-done' : ''}">
+        + (list2.map(d => `<tr class="${d.printed_at ? 'stk-done' : ''}">
         <td><input type="checkbox" ${DRC.ticked.has(d.dr_no) ? 'checked' : ''} onchange="drcTick('${esc(d.dr_no)}',this.checked)"></td>
         <td><b>${esc(d.dr_no)}</b>${d.source === 'upload' ? '<div class="di-small">from the uploaded DR</div>' : ''}</td>
         <td style="white-space:nowrap">${dmy(d.issue_date || '')}</td><td>${esc(d.plant)}</td><td>${lines(d)}</td>
-        <td class="di-small">${esc(d.status)}</td><td>${d.invoices.map(esc).join(', ')}</td>
+        <td class="di-small">${esc(d.status)}</td><td>${d.sent_invoices.length ? d.sent_invoices.map(i => `<b>${esc(i.inv_no)}</b> <span class="di-small">${dmy(i.inv_date || '')} · in Tally</span>`).join('<br>') : d.invoices.map(esc).join(', ')}</td>
         <td class="di-small">${d.printed_at ? `${esc(when(d.printed_at))}<div>${esc(d.printed_by || '')}${d.prints > 1 ? ` · ${d.prints} times` : ''}</div>` : ''}</td>
         <td style="white-space:nowrap"><button class="btn btn-sm btn-outline" onclick="drcPrint(['${esc(d.dr_no)}'])">Print</button>
             <button class="btn btn-sm btn-outline" title="See it without printing" onclick="drcView('${esc(d.dr_no)}')">View</button>

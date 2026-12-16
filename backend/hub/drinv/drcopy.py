@@ -91,27 +91,37 @@ def _window(since, until):
 
     def make():
         ph = ",".join("?" * len(PENDING))
+        sent_q = "SELECT dr_no FROM drinv_drafts WHERE status='sent' AND inv_date>=? AND inv_date<=? AND dr_no<>''"
         tafe = rows(f"SELECT {TAFE_COLS} FROM tafe_drs WHERE (issue_date>=? AND issue_date<=?) OR status IN ({ph}) "
-                    "ORDER BY issue_date DESC, dr_no DESC, part", (since, until) + PENDING)
+                    f"OR dr_no IN ({sent_q}) ORDER BY issue_date DESC, dr_no DESC, part",
+                    (since, until) + PENDING + (since, until))
         drafts = [r for r in rows(f"SELECT {DRAFT_COLS} FROM drinv_drafts WHERE COALESCE(dr_no,'')<>'' AND "
-                                  "(COALESCE(inv_no,'')='' OR created_at>=?)", (since,))
-                  if (r.get("created_at") or "")[:10] <= until or not r.get("inv_no")]
+                                  "(COALESCE(inv_no,'')='' OR created_at>=? OR (status='sent' AND inv_date>=?))",
+                                  (since, since))
+                  if (r.get("created_at") or "")[:10] <= until or not r.get("inv_no")
+                  or (since <= (r.get("inv_date") or "") <= until)]
         done = _hub_done()
         drs = _build(tafe, drafts, done)
-        inv = {}
-        for r in rows("SELECT dr_no, inv_no FROM drinv_drafts WHERE COALESCE(inv_no,'')<>'' AND COALESCE(dr_no,'')<>'' "
-                      "AND created_at>=?", ((date.fromisoformat(since) - timedelta(days=120)).isoformat(),)):
+        inv, sent = {}, {}
+        for r in rows("SELECT dr_no, inv_no, inv_date, status FROM drinv_drafts WHERE COALESCE(inv_no,'')<>'' "
+                      "AND COALESCE(dr_no,'')<>'' AND (created_at>=? OR inv_date>=?)",
+                      ((date.fromisoformat(since) - timedelta(days=120)).isoformat(), since)):
             inv.setdefault(r["dr_no"], set()).add(r["inv_no"])
+            if r["status"] == "sent":
+                sent.setdefault(r["dr_no"], {})[r["inv_no"]] = r.get("inv_date") or ""
         out = []
         for d in drs.values():
             st = d.pop("statuses")
+            si = sent.get(d["dr_no"]) or {}
             d.update(pending=d.pop("open"), status=", ".join(s for s in sorted(st) if s),
-                     invoices=sorted(inv.get(d["dr_no"], ())), parts=", ".join(l["part"] for l in d["lines"]))
+                     invoices=sorted(inv.get(d["dr_no"], ())), parts=", ".join(l["part"] for l in d["lines"]),
+                     sent=bool(si), sent_invoices=[dict(inv_no=k, inv_date=v) for k, v in sorted(si.items())],
+                     sent_date=max(si.values()) if si else "")
             out.append(d)
         out.sort(key=lambda d: (d["issue_date"] or "", d["dr_no"]), reverse=True)
         fetched = (rows("SELECT MAX(fetched_at) t FROM tafe_drs") or [{}])[0].get("t")
         return dict(drs=out, fetched=fetched)
-    return cached("drinv.drcopies", ("tafe_drs", "drinv_drafts"), make, extra=f"{since}|{until}|v1")
+    return cached("drinv.drcopies", ("tafe_drs", "drinv_drafts"), make, extra=f"{since}|{until}|v2")
 
 
 def listing(since="", until=""):
