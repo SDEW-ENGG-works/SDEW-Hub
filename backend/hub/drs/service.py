@@ -222,7 +222,7 @@ def _age(iso, today):
 def summary():
     """Per plant: pending DR count, quantity, by status, by age, by part; and the pending lines."""
     from ..services.cache import cached
-    return cached("drs.summary", ("tafe_drs", "drinv_drafts"), _summary, extra=date.today().isoformat() + "|v7")
+    return cached("drs.summary", ("tafe_drs", "drinv_drafts"), _summary, extra=date.today().isoformat() + "|v8")
 
 
 def _summary():
@@ -244,7 +244,7 @@ def _summary():
                                                                             drs=0, qty=0.0, pending=0, pending_qty=0.0))
             x["drs"] += 1
             x["qty"] += r["qty"] or 0
-            if (r["status"] or "") in PENDING and (r["dr_no"], (r["part"] or "").upper()) not in hub_done:
+            if (r["status"] or "") in PENDING:
                 x["pending"] += 1
                 x["pending_qty"] += r["qty"] or 0
         p = plants.setdefault(r["plant"] or "?", dict(plant=r["plant"], drs=0, qty=0.0, pending=0, pending_qty=0.0,
@@ -258,9 +258,11 @@ def _summary():
             p["lr_wait"] = p.get("lr_wait", 0) + 1
         if st not in PENDING:
             continue
-        if (r["dr_no"], (r["part"] or "").upper()) in hub_done:      # invoiced from the hub, TAFE not updated yet
+        # invoiced from the hub, TAFE not updated yet: still counted, so the totals are TAFE Channel's own count
+        # (16 Dec 2026, Abhinav: "show the exact count in channel"); left out of the PEN sheet only
+        inv_hub = (r["dr_no"], (r["part"] or "").upper()) in hub_done
+        if inv_hub:
             p["hub_done"] = p.get("hub_done", 0) + 1
-            continue
         q = r["qty"] or 0
         age = _age(r["issue_date"], today)
         p["pending"] += 1
@@ -277,7 +279,7 @@ def _summary():
         pending.append(dict(dr_no=r["dr_no"], plant=r["plant"], issue_date=r["issue_date"], issue_time=r["issue_time"],
                             order_no=r["order_no"], part=r["part"], part_name=r["part_name"], bin=r["bin"],
                             unit_size=r["unit_size"], req_units=r["req_units"], qty=r["qty"], status=st,
-                            delivery_type=r["delivery_type"], arrival=r["arrival"], age=age))
+                            delivery_type=r["delivery_type"], arrival=r["arrival"], age=age, hub_done=inv_hub))
     out = []
     for k in PLANTS + tuple(x for x in plants if x not in PLANTS):
         if k in plants:
@@ -347,7 +349,7 @@ def excel(plant=""):
                 cell.border, cell.alignment = box, mid
 
     for p in plants:
-        lines = [r for r in d["pending"] if r["plant"] == p]
+        lines = [r for r in d["pending"] if r["plant"] == p and not r.get("hub_done")]   # already invoiced: not sent
         t = today.isoformat()
         lines.sort(key=lambda r: (r["issue_date"] != t, r["part"] or "", r["issue_date"] or "", r["dr_no"] or ""))
         ws = wb.create_sheet(f"{p} PEN {stamp}")
@@ -383,7 +385,7 @@ def keep_download(plant, name, data):
     """Keeps a downloaded PEN sheet (with its time, who, the DR count and the DR period) for the History tab."""
     from ..db import CURRENT_USER
     d = summary()
-    lines = [r for r in d["pending"] if plant not in PLANTS or r["plant"] == plant]
+    lines = [r for r in d["pending"] if (plant not in PLANTS or r["plant"] == plant) and not r.get("hub_done")]
     con = get_db()
     con.execute("INSERT INTO drs_downloads(at, name, plant, user, drs, qty, since, upto, fetched, size, data) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?)",

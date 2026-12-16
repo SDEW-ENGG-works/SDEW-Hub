@@ -46,11 +46,11 @@ def export(req):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["Plant", "DR No", "Issue Date", "Issue Time", "PO", "Part", "Part Name", "Bin/Box", "Units",
-                "Unit Size", "Quantity", "DR Status", "Delivery Type", "Arrival", "Age (days)"])
+                "Unit Size", "Quantity", "DR Status", "Delivery Type", "Arrival", "Age (days)", "Invoiced in hub"])
     for r in d["pending"]:
         w.writerow([r["plant"], r["dr_no"], r["issue_date"], r["issue_time"], r["order_no"], r["part"], r["part_name"],
                     r["bin"], r["req_units"], r["unit_size"], r["qty"], r["status"], r["delivery_type"], r["arrival"],
-                    r["age"]])
+                    r["age"], "yes" if r.get("hub_done") else ""])
     resp = Response(buf.getvalue().encode("utf-8-sig"), content_type="text/csv; charset=utf-8")
     resp.headers["Content-Disposition"] = 'attachment; filename="Pending_DRs.csv"'
     return resp

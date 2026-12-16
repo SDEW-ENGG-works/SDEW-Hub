@@ -28,8 +28,7 @@ function render() {
         : 'Not fetched from TAFE Channel yet - press Fetch now.');
     const card = (key, title, p) => {
         const a = p.age || {}, tot = Object.values(a).reduce((x, y) => x + y, 0) || 1;
-        // counted from the pending list itself, so Open + Pending for invoice updation = the pending DRs (DRs invoiced
-        // from DR -> Invoice that TAFE still shows as pending are left out here too)
+        // counted from the pending list itself, so Open + Pending for invoice updation = the pending DRs = TAFE Channel's count
         const stn = s => d.pending.filter(r => (!key || r.plant === key) && r.status === s).length;
         const sts = d.statuses.map(s => stn(s) ? `${stb(s)}<b style="font-size:.78rem">${stn(s)}</b>` : '').join(' ');
         return `<div class="dr-card ${DR.plant === key ? 'on' : ''}" onclick="DR.plant='${key}';render()">
@@ -45,7 +44,7 @@ function render() {
                     <span><small>Old</small><b>${on.length}</b><em>${sq(on)} nos</em></span><i>=</i>
                     <span class="tot"><small>Total</small><b>${ls.length}</b><em>${sq(ls)} nos</em></span></div>`;
             })()}
-            <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs read${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}${p.lr_wait ? ` · ${p.lr_wait} invoiced, waiting for LR (not counted)` : ''}${p.hub_done ? ` · ${p.hub_done} invoiced from DR → Invoice, TAFE not updated yet (not counted)` : ''}</div>
+            <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs read${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}${p.lr_wait ? ` · ${p.lr_wait} invoiced, waiting for LR (not counted)` : ''}${p.hub_done ? ` · includes ${p.hub_done} already invoiced from DR → Invoice (TAFE still shows them pending; left out of the PEN sheet)` : ''}</div>
             <div class="st">${sts || '<span class="muted">nothing pending</span>'}</div>
             <div class="dr-age">${['0-7', '8-15', '16-30', '31+'].map((k, i) => `<span class="a${i}" style="width:${100 * (a[k] || 0) / tot}%" title="${k} days: ${a[k] || 0}"></span>`).join('')}</div>
             <div class="dr-age-l"><span>0-7 d: ${a['0-7'] || 0}</span><span>8-15: ${a['8-15'] || 0}</span><span>16-30: ${a['16-30'] || 0}</span><span>31+: ${a['31+'] || 0}</span></div>
@@ -107,7 +106,7 @@ function renderTable() {
             <td>${dmy(r.issue_date)} <span class="muted">${esc(r.issue_time || '')}</span></td>
             <td class="num age ${ageCls(r.age)}">${r.age ?? ''} d</td><td class="mono">${esc(r.order_no)}</td><td class="mono">${esc(r.part)}</td>
             <td>${esc(r.part_name)}</td><td>${esc(r.bin)}</td><td class="num">${q0(r.req_units)} × ${q0(r.unit_size)}</td>
-            <td class="num"><b>${q0(r.qty)}</b></td><td>${stb(r.status)}</td><td>${r.arrival ? dmy(r.arrival) : ''}</td></tr>`).join('') + '</tbody>';
+            <td class="num"><b>${q0(r.qty)}</b></td><td>${stb(r.status)}${r.hub_done ? '<div class="muted" style="font-size:.72rem">invoiced in hub</div>' : ''}</td><td>${r.arrival ? dmy(r.arrival) : ''}</td></tr>`).join('') + '</tbody>';
     document.getElementById('dr-foot').textContent = `${rs.length} pending DR(s), ${q0(rs.reduce((a, r) => a + (r.qty || 0), 0))} nos.`;
 }
 
