@@ -342,6 +342,18 @@ def keep_full(text, company, a, b):
         return 0
 
 
+def other_sales_parties(invs, parties):
+    """{party: count} of sales vouchers NOT kept as TAFE invoices because their party is not in Settings > Plants
+    (16 Dec 2026, Giri: every invoice was missed because the plant list still had SDEW's ledger names)."""
+    out = {}
+    if not parties:
+        return out
+    for x in invs:
+        if is_sales(x, None) and x["party"] not in parties and not x.get("cancelled"):
+            out[x["party"] or "(no party)"] = out.get(x["party"] or "(no party)", 0) + 1
+    return out
+
+
 def is_sales(inv, parties):
     """Sales voucher of a TAFE party. Day Book also returns receipts, journals ... (no stock lines)."""
     t = (inv.get("vtype") or "").lower()
@@ -408,6 +420,10 @@ def pull_company(url, company, d1, d2, parties):
         sales = [x for x in (got or []) if is_sales(x, parties)]
         kept += sales
         _log(f"{company or 'open company'} {a:%b-%Y}: {len(got or [])} vouchers, {len(sales)} TAFE sales invoices ({how})")
+        other = other_sales_parties(got or [], parties)
+        if other and not sales:
+            _log("  sales to parties not in Settings > Plants (not taken as TAFE): "
+                 + ", ".join(f"{k} ({v})" for k, v in sorted(other.items(), key=lambda kv: -kv[1])[:10]))
     return kept, how
 
 
@@ -488,4 +504,5 @@ def ingest_text(text, company, a, b, parties, mode):
     sales = [x for x in vs if is_sales(x, parties)]
     store(sales, company)
     full = keep_full(text, company, a, b)
-    return dict(ok=True, usable=True, vouchers=len(vs), invoices=len(sales), kept=full)
+    return dict(ok=True, usable=True, vouchers=len(vs), invoices=len(sales), kept=full,
+                other_parties=other_sales_parties(vs, parties))

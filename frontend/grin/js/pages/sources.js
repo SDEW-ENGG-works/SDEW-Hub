@@ -166,6 +166,7 @@ async function tallyPull() {
         host = p.host;
         log(`This computer: ${host} - Tally companies open: ${(p.companies || []).join(', ') || 'none'}`);
         const plan = await apiJson('/api/grin/tally/plan', 'POST', { from, to });
+        const others = {};
         for (const c of plan.chunks) {
             let res = null, how = '';
             for (const mode of ['collection', 'daybook']) {
@@ -181,8 +182,13 @@ async function tallyPull() {
                 if (res.usable) break;
             }
             total += res.invoices || 0;
+            Object.entries(res.other_parties || {}).forEach(([k, v]) => { others[k] = (others[k] || 0) + v; });
             log(`${c.company || 'open company'} ${dmy(c.from)} - ${dmy(c.to)}: ${res.vouchers} vouchers, ${res.invoices} TAFE sales invoices (${how})`);
         }
+        const oth = Object.entries(others).sort((a, b) => b[1] - a[1]);
+        if (oth.length) log(`Sales invoices NOT taken as TAFE, because their party is not in Supplementary Bill > Settings > Plants: ` +
+            oth.slice(0, 15).map(([k, v]) => `${k} (${v})`).join(', ') + (oth.length > 15 ? ', …' : '') +
+            '. Put each TAFE ledger name there exactly as in Tally, then pull again.');
         for (const m of (plan.masters || [])) {
             let res = null;
             for (const xml of m.requests) {
