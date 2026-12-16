@@ -164,3 +164,9 @@ tr.stk-done td { background: #f8fafc; color: #64748b; }
 .stk-sizes input, .stk-sizes select { padding: .35rem .5rem; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; width: 7rem; }
 .stk-sizes select { width: auto; }
 #stk-grid { display: flex; gap: 1rem; }
+
+/* DR copies: loading cover */
+.drc-loading { position: absolute; inset: 0; z-index: 5; display: none; flex-direction: column; align-items: center;
+    justify-content: center; gap: .6rem; background: rgba(255,255,255,.85); border-radius: inherit; font-weight: 600; color: #475569; min-height: 160px; }
+.drc-spin { width: 34px; height: 34px; border: 4px solid #e2e8f0; border-top-color: #b45309; border-radius: 50%; animation: drc-spin .8s linear infinite; }
+@keyframes drc-spin { to { transform: rotate(360deg); } }

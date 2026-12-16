@@ -179,6 +179,9 @@ CREATE TABLE IF NOT EXISTS drinv_drafts(
 CREATE TABLE IF NOT EXISTS drinv_stickers(
     draft_id INTEGER, line INTEGER, boxes REAL, per_box REAL, name TEXT, printed_at TEXT, printed_by TEXT,
     prints INTEGER DEFAULT 0, updated_at TEXT, PRIMARY KEY(draft_id, line));
+-- DR -> Invoice > DR copies: when each DR's copy was printed
+CREATE TABLE IF NOT EXISTS drinv_drprints(
+    dr_no TEXT PRIMARY KEY, printed_at TEXT, printed_by TEXT, prints INTEGER DEFAULT 0);
 -- "Read Tally structure": raw XML Tally gave for chosen invoices and ledgers, to match Tally's own format
 -- DR -> Invoice > Admin > Remove TAFE Key ID: each invoice's voucher as Tally had it (gzip, for Restore) and the result
 CREATE TABLE IF NOT EXISTS drinv_keyid(

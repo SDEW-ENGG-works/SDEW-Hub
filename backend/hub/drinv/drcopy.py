@@ -19,17 +19,10 @@ PLANT_NAMES = {"1000": "Madurai Operations- K Patti Pl", "1030": "Doddaballapur 
 CODES = {"MDU": "1000", "DBR": "1030", "MEX": "1010", "SBM": "1041", "IBU": "1140"}
 PENDING = ("OPEN", "PENDING FOR INVOICE UPDATION")
 
-SCHEMA = """CREATE TABLE IF NOT EXISTS drinv_drprints(
-    dr_no TEXT PRIMARY KEY, printed_at TEXT, printed_by TEXT, prints INTEGER DEFAULT 0)"""
-_ready = False
 
 
 def ensure():
-    global _ready
-    if not _ready:
-        get_db().execute(SCHEMA)
-        get_db().commit()
-        _ready = True
+    """The table is in db.SCHEMA (drinv_drprints)."""
 
 
 def _now():
@@ -44,29 +37,40 @@ def _n(v):
         return None
 
 
-def _drs(since, until):
-    """dr_no -> DR (head + lines) from the DR Itemwise Report, then DR -> Invoice lines not in it."""
+def _hub_done():
+    """DR lines already invoiced from DR -> Invoice (sent to Tally): no longer pending, as on Pending DRs."""
+    return {(r["dr_no"], (r["part"] or "").upper()) for r in rows(
+        "SELECT dr_no, part FROM drinv_drafts WHERE status='sent' AND dr_no<>''")}
+
+
+def _build(tafe, drafts, done=frozenset()):
+    """dr_no -> DR (head + lines): the DR Itemwise Report rows, then DR -> Invoice lines of DRs not in it."""
     out = {}
-    for r in rows("SELECT * FROM tafe_drs WHERE COALESCE(issue_date,'')>=? AND COALESCE(issue_date,'')<=? "
-                  "ORDER BY issue_date DESC, dr_no DESC, part", (since, until)):
+    for r in tafe:
         d = out.setdefault(r["dr_no"], dict(dr_no=r["dr_no"], plant=r["plant"] or "", issue_date=r["issue_date"],
                                             issue_time=r.get("issue_time") or "", departure=r.get("departure"),
                                             arrival=r.get("arrival"), dep_at=r.get("dep_at") or "",
-                                            arr_at=r.get("arr_at") or "", statuses=set(), lines=[], source="tafe"))
-        d["statuses"].add((r.get("status") or "").upper())
+                                            arr_at=r.get("arr_at") or "", statuses=[], open=False, lines=[],
+                                            source="tafe"))
+        st = (r.get("status") or "").upper()
+        if st not in d["statuses"]:
+            d["statuses"].append(st)
+        if st in PENDING and (r["dr_no"], (r.get("part") or "").upper()) not in done:
+            d["open"] = True
         d["lines"].append(dict(order_no=r.get("order_no") or "", part=r.get("part") or "", part_name=r.get("part_name") or "",
                                bin=r.get("bin") or "", req=_n(r.get("req_units")), unit_size=_n(r.get("unit_size")),
                                qty=_n(r.get("qty")), inv_qty=_n(r.get("inv_qty"))))
-    for r in rows("SELECT * FROM drinv_drafts WHERE COALESCE(dr_no,'')<>'' AND COALESCE(created_at,'')>=? "
-                  "ORDER BY created_at DESC", (since,)):
+    for r in drafts:
         if r["dr_no"] in out and out[r["dr_no"]]["source"] == "tafe":
-            continue
-        if (r.get("created_at") or "")[:10] > until:
             continue
         d = out.setdefault(r["dr_no"], dict(dr_no=r["dr_no"], plant=r.get("plant") or "",
                                             issue_date=(r.get("created_at") or "")[:10], issue_time="", departure=None,
-                                            arrival=None, dep_at="", arr_at="", statuses=set(), lines=[], source="upload"))
-        d["statuses"].add("INVOICED" if r.get("inv_no") else "OPEN")
+                                            arrival=None, dep_at="", arr_at="", statuses=[], open=False, lines=[],
+                                            source="upload"))
+        st = "INVOICED" if r.get("inv_no") else "OPEN"
+        if st not in d["statuses"]:
+            d["statuses"].append(st)
+        d["open"] = d["open"] or not r.get("inv_no")
         if any(l["part"] == (r.get("part") or "") for l in d["lines"]):
             continue
         d["lines"].append(dict(order_no=r.get("po_no") or "", part=r.get("part") or "", part_name=r.get("descr") or "",
@@ -75,35 +79,68 @@ def _drs(since, until):
     return out
 
 
+DRAFT_COLS = "dr_no, part, plant, po_no, descr, bin, dr_req, dr_size, dr_qty, inv_no, created_at"
+TAFE_COLS = ("dr_no, part, plant, issue_date, issue_time, order_no, part_name, bin, req_units, unit_size, qty, "
+             "inv_qty, status, departure, arrival, dep_at, arr_at")
+
+
+def _window(since, until):
+    """The DRs issued since..until plus every pending DR however old. Kept ready-made (hub_cache) until the
+    DR Itemwise Report or DR -> Invoice changes, so opening the tab again reads one row, not thousands."""
+    from ..services.cache import cached
+
+    def make():
+        ph = ",".join("?" * len(PENDING))
+        tafe = rows(f"SELECT {TAFE_COLS} FROM tafe_drs WHERE (issue_date>=? AND issue_date<=?) OR status IN ({ph}) "
+                    "ORDER BY issue_date DESC, dr_no DESC, part", (since, until) + PENDING)
+        drafts = [r for r in rows(f"SELECT {DRAFT_COLS} FROM drinv_drafts WHERE COALESCE(dr_no,'')<>'' AND "
+                                  "(COALESCE(inv_no,'')='' OR created_at>=?)", (since,))
+                  if (r.get("created_at") or "")[:10] <= until or not r.get("inv_no")]
+        done = _hub_done()
+        drs = _build(tafe, drafts, done)
+        inv = {}
+        for r in rows("SELECT dr_no, inv_no FROM drinv_drafts WHERE COALESCE(inv_no,'')<>'' AND COALESCE(dr_no,'')<>'' "
+                      "AND created_at>=?", ((date.fromisoformat(since) - timedelta(days=120)).isoformat(),)):
+            inv.setdefault(r["dr_no"], set()).add(r["inv_no"])
+        out = []
+        for d in drs.values():
+            st = d.pop("statuses")
+            d.update(pending=d.pop("open"), status=", ".join(s for s in sorted(st) if s),
+                     invoices=sorted(inv.get(d["dr_no"], ())), parts=", ".join(l["part"] for l in d["lines"]))
+            out.append(d)
+        out.sort(key=lambda d: (d["issue_date"] or "", d["dr_no"]), reverse=True)
+        fetched = (rows("SELECT MAX(fetched_at) t FROM tafe_drs") or [{}])[0].get("t")
+        return dict(drs=out, fetched=fetched)
+    return cached("drinv.drcopies", ("tafe_drs", "drinv_drafts"), make, extra=f"{since}|{until}|v1")
+
+
 def listing(since="", until=""):
     ensure()
     since = since or (date.today() - timedelta(days=30)).isoformat()
     until = until or date.today().isoformat()
-    drs = _drs(since, until)
-    printed = {r["dr_no"]: r for r in rows("SELECT * FROM drinv_drprints")}
-    inv = {}
-    for r in rows("SELECT dr_no, inv_no FROM drinv_drafts WHERE COALESCE(inv_no,'')<>'' AND COALESCE(dr_no,'')<>''"):
-        inv.setdefault(r["dr_no"], set()).add(r["inv_no"])
+    w = _window(since, until)
+    printed = {r["dr_no"]: r for r in rows("SELECT dr_no, printed_at, printed_by, prints FROM drinv_drprints "
+                                           "WHERE printed_at IS NOT NULL")}
     out = []
-    for d in drs.values():
+    for d in w["drs"]:
         p = printed.get(d["dr_no"]) or {}
-        st = d.pop("statuses")
-        d.update(pending=bool(st & set(PENDING)), status=", ".join(sorted(s for s in st if s)),
-                 invoices=sorted(inv.get(d["dr_no"], ())), printed_at=p.get("printed_at"),
-                 printed_by=p.get("printed_by"), prints=p.get("prints") or 0,
-                 parts=", ".join(l["part"] for l in d["lines"]))
-        out.append(d)
-    out.sort(key=lambda d: (d["issue_date"] or "", d["dr_no"]), reverse=True)
+        out.append(dict(d, printed_at=p.get("printed_at"), printed_by=p.get("printed_by"), prints=p.get("prints") or 0))
     plants = sorted({d["plant"] for d in out if d["plant"]})
-    fetched = (rows("SELECT MAX(fetched_at) t FROM tafe_drs") or [{}])[0].get("t")
-    return dict(drs=out, since=since, until=until, plants=plants, fetched=fetched)
+    return dict(drs=out, since=since, until=until, plants=plants, fetched=w["fetched"])
 
 
 def _pick(nos):
-    want = [str(n).strip() for n in nos if str(n).strip()]
+    """Only the DRs asked for (by number), not the whole list."""
+    want = list(dict.fromkeys(str(n).strip() for n in nos if str(n).strip()))
     if not want:
         raise ValueError("Tick the DRs to print")
-    drs = _drs("0000", "9999")
+    tafe, drafts = [], []
+    for i in range(0, len(want), 200):
+        part = tuple(want[i:i + 200])
+        q = ",".join("?" * len(part))
+        tafe += rows(f"SELECT {TAFE_COLS} FROM tafe_drs WHERE dr_no IN ({q}) ORDER BY dr_no, part", part)
+        drafts += rows(f"SELECT {DRAFT_COLS} FROM drinv_drafts WHERE dr_no IN ({q})", part)
+    drs = _build(tafe, drafts)
     missing = [n for n in want if n not in drs]
     if missing:
         raise LookupError("Not found in Pending DRs or DR -> Invoice: " + ", ".join(missing[:10]))
@@ -125,10 +162,15 @@ def mark_printed(nos):
 
 def unmark(nos):
     ensure()
-    for n in nos:
-        get_db().execute("UPDATE drinv_drprints SET printed_at=NULL, printed_by=NULL WHERE dr_no=?", (str(n),))
+    nos = [str(n) for n in nos if str(n).strip()]
+    for i in range(0, len(nos), 200):
+        part = tuple(nos[i:i + 200])
+        get_db().execute(f"UPDATE drinv_drprints SET printed_at=NULL, printed_by=NULL WHERE dr_no IN "
+                         f"({','.join('?' * len(part))})", part)
     get_db().commit()
-    return dict(ok=True)
+    if nos:
+        service.log_event("DR copies back to Not printed", f"{len(nos)} DR(s): " + ", ".join(nos)[:300])
+    return dict(ok=True, unmarked=len(nos))
 
 
 def _dmy(iso):

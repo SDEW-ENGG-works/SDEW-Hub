@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
     <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
     <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
-    <link rel="stylesheet" href="css/40-drinv.css?v=9e1717fa3f">
+    <link rel="stylesheet" href="css/40-drinv.css?v=6bf6158ddf">
     <link rel="stylesheet" href="/css/hub.css?v=70974218c3">
     <script src="/js/hubbar.js?v=ae39571bb4"></script>
 </head>
@@ -186,9 +186,11 @@
                     copy on one A4), made from the Pending DRs list. Pick a plant, tick the DRs or print all shown; printed ones move
                     to Printed.</p></div>
                 <div class="header-actions"><button class="btn btn-secondary" onclick="loadDrCopies()">Refresh</button>
+                    <button class="btn btn-secondary" title="Ticked printed DRs back to Not printed" onclick="drcUndoTicked()">↺ Not printed</button>
                     <button class="btn btn-secondary" onclick="drcPrintTicked()">Print ticked</button>
                     <button class="btn btn-primary" id="drc-bulk" onclick="drcPrintShown()">Print all shown</button></div></div>
-            <div class="card">
+            <div class="card" style="position:relative">
+                <div class="drc-loading" id="drc-loading"><div class="drc-spin"></div><span>Loading DRs…</span></div>
                 <div class="di-bar stk-bar">
                     <div class="stk-chips" id="drc-plants"></div>
                     <div class="stk-chips" id="drc-show"></div>
@@ -290,7 +292,7 @@
 
     <script src="js/core/utils.js?v=f0aeaaa393"></script>
     <script src="js/stickers.js?v=5dc6c4d1e4"></script>
-    <script src="js/drcopies.js?v=ef0e2104d8"></script>
+    <script src="js/drcopies.js?v=0ae42358a6"></script>
     <script src="js/main.js?v=0ae792d5f8"></script>
 </body>
 

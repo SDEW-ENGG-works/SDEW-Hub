@@ -2,9 +2,19 @@
 const DRC = { data: null, plant: '', show: 'todo', open: 'pending', ticked: new Set(), q: '' };
 const drcEl = id => document.getElementById(id);
 
+// a loading cover over the tab while the hub answers
+function drcBusy(msg) {
+    const el = drcEl('drc-loading');
+    if (!el) return;
+    el.style.display = msg ? 'flex' : 'none';
+    if (msg) el.querySelector('span').textContent = msg;
+}
+
 async function loadDrCopies() {
     const p = new URLSearchParams({ since: drcEl('drc-from').value || '', until: drcEl('drc-to').value || '' });
-    try { DRC.data = await api('/api/drinv/drcopies?' + p); } catch (e) { return showToast(e.message, 'danger'); }
+    drcBusy('Loading DRs…');
+    try { DRC.data = await api('/api/drinv/drcopies?' + p); } catch (e) { drcBusy(''); return showToast(e.message, 'danger'); }
+    drcBusy('');
     if (!drcEl('drc-from').value) drcEl('drc-from').value = DRC.data.since;
     if (!drcEl('drc-to').value) drcEl('drc-to').value = DRC.data.until;
     renderDrCopies();
@@ -55,8 +65,19 @@ function drcView(no) { window.open('/api/drinv/drcopies/print?mode=view&nos=' + 
 // opens the DR copies in a new tab with the print box, and marks them printed
 async function drcPrint(nos) {
     if (!nos.length) return showToast('Tick the DRs first', 'warning');
+    if (nos.length > 20 && !confirm(`Print ${nos.length} DR copies (${nos.length} A4 pages) and mark them printed?`)) return;
     window.open('/api/drinv/drcopies/print?mode=print&nos=' + encodeURIComponent(nos.join(',')), '_blank');
     try { await apiJson('/api/drinv/drcopies/printed', 'POST', { nos }); } catch (e) { return showToast(e.message, 'danger'); }
+    nos.forEach(k => DRC.ticked.delete(k));
+    loadDrCopies();
+}
+// ticked printed DRs back to Not printed (e.g. after a print that did not come out)
+async function drcUndoTicked() {
+    const nos = drcShown().filter(d => DRC.ticked.has(d.dr_no) && d.printed_at).map(d => d.dr_no);
+    if (!nos.length) return showToast('Tick printed DRs first (Printed list)', 'warning');
+    if (!confirm(`Put ${nos.length} DR(s) back to Not printed?`)) return;
+    drcBusy('Saving…');
+    try { await apiJson('/api/drinv/drcopies/printed', 'POST', { nos, undo: true }); } catch (e) { drcBusy(''); return showToast(e.message, 'danger'); }
     nos.forEach(k => DRC.ticked.delete(k));
     loadDrCopies();
 }
