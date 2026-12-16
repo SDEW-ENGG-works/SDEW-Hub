@@ -29,7 +29,7 @@ const appName = "SDEW Tally Bridge"
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 const runValue = "SDEWTallyBridge"
 
-var version = "1.0"
+var version = "1.1"
 
 type Config struct {
 	Tally   string   `json:"tally"`
@@ -131,7 +131,7 @@ func install() {
 	}
 	message("SDEW Tally Bridge is installed on this computer.\n\n"+
 		"It runs in the background and starts with Windows - nothing else to do.\n"+
-		"Open https://sdew-hub.vercel.app > GRIN & Payments > Get data > Pull from Tally:\n"+
+		"Open your Hub website (sdew-hub / giri-hub .vercel.app) > GRIN & Payments > Get data > Pull from Tally:\n"+
 		"it now reads THIS computer's Tally.\n\n"+tally+
 		"\n\n(If the browser asks to allow access to devices on your local network, press Allow.)", mbInfo)
 }
@@ -190,7 +190,16 @@ func allowed(origin string) bool {
 	if origin == "" || origins[origin] {
 		return true
 	}
-	return strings.HasPrefix(origin, "https://sdew-hub") && strings.HasSuffix(origin, ".vercel.app")
+	if !strings.HasSuffix(origin, ".vercel.app") {
+		return false
+	}
+	// the hub sites: SDEW (sdew-hub, sdew-hub-demo...) and the copies for other companies (giri-hub...)
+	for _, p := range []string{"https://sdew-hub", "https://giri-hub"} {
+		if strings.HasPrefix(origin, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func cors(w http.ResponseWriter, r *http.Request) {
