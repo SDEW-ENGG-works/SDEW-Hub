@@ -200,54 +200,89 @@ def _num(v):
     return "" if v is None else str(v)
 
 
+# TAFE's logo as on its DR PDF (top right of each copy)
+TAFE_LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGsAAAAeCAYAAAArUOB+AAAFXUlEQVR42u2baWwUZRzGf7Pd3R4ItNQArRgrAl8gREUjBhFQNIJXICBEKyDEA9BPHsRoFAwJVtAPJjUKCqmgETwCJmoMRkUNKURiRDHG0qggIEcptrR0t7szfuiz+Hac3e6222yr8ySTneO9Zp7/8fzfppbjOPjoHwj2dIC2p1b9Zz9OwZ8Rvps8hAnXD4e2GHTfri8FaoAB9thFE3JGlo8u8QRQpfN4Tj3LR1JMA14HRgK7ABuY1JMBA/43zTosYB3wuYh6FpgK/AGEfc/qLcQdokGrw6TTz1eXA48Cp4BrgYNAPnBbT5fje1Yq5AcoaY13ZBrr/N1LgGEpeg3U7wYRtRhoA0qA+32yegntpWHG7Gti5dEWKAolvMsGPgPmJOum3+PA08AbwBlgsnKYT1ZvIJYHRG0W7G+EmAMBC+AwME5S/CJgbJLuw4CbgK3yqm+AwT5ZvaUUbGgvy6fi+2ZWH2mBgjyMgFgvj/kRWOUSGAAV8r75wBXAb8BPuRYYXwMjMqwhAnqpecBe4EpZYFCp3AKqpaq8sBq4J805E3PNB5YCU9LslwccjVtMC0G0JGabecsBioAWoBZ4Ru8y2yBkH3BS77FM95pyTdZ1WRjjXclcE2uBbcAhj/YjZbmZYBgwJsN+FZZDgKBFNGCZ938FLgO+AmYBD8i7DgAfyRhulyosA96XQY/PNVnv6UPEjQRbDFzterk6o85IvPleYJFBVCPQAIzS9VbJXzf+Ms7rgN3yhGR1z3DgdyBm3N8N/AKEPPo4QCHgOHmWTdShKG6DdZ6wYtVNE4AZwHNa63rgVrWZonEqgbeAzcA1uSZrrse9EUrECVQDL3q0KwM2GdczFVYSVc1EYAHwZor59yi8DegksDt/+FM6v9i4v0XqbHASgluBlmDEJlIaou6CUIfI6MAQ4JjGe1yEfSKCVgDPqyieCURkEDP6ap01yHU9IEm7D1yE1ur8DklkZK1FKeaq1Ic9CZzwOE7KSzDGBHgFiOq5+zgBfAkQPBejuTTEukFhiHVKdQmPXAl8DLys6yojtEeAu4FzQCnwYF/cwQimYRQL5TmmN25WqDyrsBpQ9b9JCby7COuDORn2Sans9dsgY3pE+ataRjERuApYoqJ4DrC9P243DfQoEO9M0f4uecIuj2fbgSeBgiThzAaaPZ49BLym/OMVcZoBYoVBBja081hTlHUXFkI85m5brhBYA7wDrJFRLDQixsNGGD7c38iqMeY+Dux0eZ8jzxqvvTaAt1WE4spNR4Cfu7GG2VJ0BSkERiCWH1hacCzSPvpsOwwv6ghs/7RJSPywBMZO4FXl8XrgPpU2CeN4qYuQnhOy3Mqs0OUls4zr6Sosk43TKE8sl3ctc403NIN1mV50s47UhXHcWU7YojUvAJ3/qm7mvxuVZz9UPTcX2CiiRsqDp6su63MCI67qvlGF4BndL1GYaJL8rkpBVGKce4HTGmOxZPgPGqNJgiBdHNK8jWkcZ7rYcaiQyBilNewQKTdo3YMUCutF1Ebl5T6Xsw4YC8tTgkXqa6o+viUh0RV2KNZbCiFR7Wys1/NIBuuapPXYaRqyrfncIXKbIsRxyfWhkusrVCDHdZ6oMZcAX2RbtWXTs7xcvqWboaDV6E8Ptm7OZen95gHfAi8A+w0RUS0ZP05GtMa1b9gn66z/A9YCo4FPgeUy0GKjHNmQTaJ8snqOg8Atyqu2vCyh/tqyPZlPVnawRVtQG+n4cwhp5kWfrByhWUKi0qNc8cnqo6hNUmv6ZPU2HAuIOhTGHe89/X+j3PesHCHUZtNaFmZPcRja09oHjqh+PJ3ttVj+Pyb0H/wNxLFx41W6zLUAAAAASUVORK5CYII="
+WIDTHS = (177, 177, 353, 152, 127, 127, 126, 128, 101, 100)     # the PDF's 10 columns (1568 in all)
+MIN_ROWS = 5                                                       # the PDF always has 5 part rows
+
+
+def _qr(text):
+    """The DR number as a QR code (svg), as in the PDF's bottom right corner."""
+    try:
+        import segno
+        return segno.make(str(text), error="m", micro=False).svg_inline(border=0, dark="#000", omitsize=True)
+    except Exception:  # noqa: BLE001 - no QR library: the box stays empty
+        return ""
+
+
+def _copy(d, title, stamp, e):
+    sup = f"{SUPPLIER} - {service.VENDOR_CODE}"
+    pl = _plant(d["plant"])
+    lines = list(d["lines"]) + [None] * max(0, MIN_ROWS - len(d["lines"]))
+    body = []
+    for i, l in enumerate(lines):
+        cls = "g" if i % 2 == 0 else ""
+        if l is None:
+            body.append(f'<tr class="it {cls}">' + "<td></td>" * 10 + "</tr>")
+            continue
+        body.append(f"""<tr class="it {cls}"><td>{e(l['order_no'])}</td><td>{e(l['part'])}</td><td>{e(l['part_name'])}</td>
+<td class="bin">{e(l['bin']).replace(' ', '<br>', 1)}</td><td><b>{_num(l['req'])}</b></td><td></td><td></td><td></td>
+<td>{_num(l['unit_size'])}</td><td>{_num(l['qty'])}</td></tr>""")
+    cols = "".join(f'<col style="width:{w / 15.68:.3f}%">' for w in WIDTHS)
+    return f"""<div class="copy"><div class="top">{e(stamp)} &nbsp; Login By: {e(service.VENDOR_CODE)}</div>
+<table class="dr">{cols}
+<tr class="t"><td></td><td colspan="7" class="ttl">{title}</td><td colspan="2" class="logo"><img src="{TAFE_LOGO}" alt="TAFE"></td></tr>
+<tr class="y big"><td colspan="4">Supplier : {e(sup)}</td><td colspan="6">Request : {e(pl)}</td></tr>
+<tr class="i"><td colspan="4">Shipping Point : {e(sup)}</td><td colspan="6">Receiving Point : {e(pl)}</td></tr>
+<tr class="i"><td colspan="4">Departure Time : {e(_when(d['dep_at'], d['departure']))}</td><td colspan="6">Arrival Time : {e(_when(d['arr_at'], d['arrival']))}</td></tr>
+<tr class="i"><td colspan="4">Delivery Cycle : </td><td colspan="6">Issue Time : {e(_when(d['issue_time'], d['issue_date'], (d['issue_time'] or '')[:5]))}</td></tr>
+<tr class="i"><td colspan="4" class="drno">Delivery Request No. : {e(d['dr_no'])}</td><td colspan="6">Supply chain : </td></tr>
+<tr class="h"><td>Order No.</td><td>Part No.</td><td>Part Name</td><td>Type of<br>Bin / Box</td><td class="y">Request<br>(Unit)</td>
+<td class="y">Shipped<br>(Unit)</td><td class="y">Delay<br>(Unit)</td><td>Remark</td><td>Unit<br>Size</td><td>Qty</td></tr>
+{''.join(body)}
+<tr class="n"><td colspan="8"><div>Note:</div><div>1. Delivery to be by Ns of Bin / Box</div>
+<div>2. Delay to be made-up by next delivery window, otherwise be informed</div></td><td colspan="2" class="qr">{_qr(d['dr_no'])}</td></tr>
+</table></div>"""
+
+
 def print_html(nos, mode="print"):
+    """TAFE's Delivery Request PDF, page for page: the DR and its Vendor Copy on one A4, a dotted cut line between."""
     ds = _pick(nos)
     e = html.escape
-    sup = f"{SUPPLIER} - {service.VENDOR_CODE}"
     stamp = datetime.now().strftime("%d/%m/%Y %H:%M")
-    pages = []
-    for d in ds:
-        pl = _plant(d["plant"])
-        head = f"""<table class="hd"><tr><td><b>Supplier :</b> {e(sup)}</td><td><b>Request :</b> {e(pl)}</td></tr>
-<tr><td><b>Shipping Point :</b> {e(sup)}</td><td><b>Receiving Point :</b> {e(pl)}</td></tr>
-<tr><td><b>Departure Time :</b> {e(_when(d['dep_at'], d['departure']))}</td><td><b>Arrival Time :</b> {e(_when(d['arr_at'], d['arrival']))}</td></tr>
-<tr><td><b>Delivery Cycle :</b> </td><td><b>Issue Time :</b> {e(_when(d['issue_time'], d['issue_date'], (d['issue_time'] or '')[:5]))}</td></tr>
-<tr><td><b>Delivery Request No. :</b> <span class="dr">{e(d['dr_no'])}</span></td><td><b>Supply chain :</b> </td></tr></table>"""
-        body = "".join(f"""<tr><td>{e(l['order_no'])}</td><td>{e(l['part'])}</td><td>{e(l['part_name'])}</td>
-<td class="c">{e(l['bin'])}</td><td class="r">{_num(l['req'])}</td><td></td><td></td><td></td><td class="r">{_num(l['unit_size'])}</td>
-<td class="r">{_num(l['qty'])}</td></tr>""" for l in d["lines"])
-        grid = f"""<table class="ln"><thead><tr><th>Order No.</th><th>Part No.</th><th>Part Name</th><th>Type of<br>Bin / Box</th>
-<th>Request<br>(Unit)</th><th>Shipped<br>(Unit)</th><th>Delay<br>(Unit)</th><th>Remark</th><th>Unit<br>Size</th><th>Qty</th></tr></thead>
-<tbody>{body}</tbody></table>
-<div class="note">Note:<br><br>1. Delivery to be by Ns of Bin / Box<br><br>2. Delay to be made-up by next delivery window, otherwise be informed</div>"""
-        copy = lambda title: f"""<div class="copy"><div class="top">{e(stamp)} &nbsp; Printed from SDEW Hub</div>
-<div class="ttl">{title}</div>{head}{grid}</div>"""   # noqa: E731
-        pages.append(f'<div class="page">{copy("Delivery Request")}<div class="cut"></div>'
-                     f'{copy("Delivery Request (Vendor Copy)")}</div>')
+    pages = "".join(f'<div class="page">{_copy(d, "Delivery Request", stamp, e)}<div class="cut"></div>'
+                    f'{_copy(d, "Delivery Request (Vendor Copy)", stamp, e)}</div>' for d in ds)
     auto = ("<script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });"
             "</script>" if mode == "print" else "")
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>DR copies - {len(ds)}</title><style>
-@page {{ size: A4; margin: 10mm; }}
+@page {{ size: A4 portrait; margin: 0; }}
 * {{ box-sizing: border-box; }}
-body {{ margin: 0; font-family: Arial, Helvetica, sans-serif; font-size: 9pt; color: #000; }}
-.page {{ break-after: page; height: 276mm; display: flex; flex-direction: column; }}
+body {{ margin: 0; font-family: Helvetica, Arial, sans-serif; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
+.page {{ width: 210mm; height: 296mm; padding: 6mm 5.3mm 0; break-after: page; overflow: hidden; }}
 .page:last-child {{ break-after: auto; }}
-.copy {{ flex: 1; overflow: hidden; }}
-.top {{ font-size: 8pt; margin-bottom: 4mm; }}
-.ttl {{ text-align: center; font-size: 13pt; font-weight: bold; margin-bottom: 3mm; }}
-.hd {{ width: 100%; border-collapse: collapse; margin-bottom: 3mm; }}
-.hd td {{ padding: .6mm 0; width: 50%; vertical-align: top; }}
-.hd td:nth-child(2) {{ padding-left: 20mm; }}
-.dr {{ font-weight: bold; font-size: 10pt; }}
-.ln {{ width: 100%; border-collapse: collapse; }}
-.ln th {{ font-weight: bold; text-align: left; border-bottom: 1px solid #000; padding: 1mm; vertical-align: bottom; font-size: 8.5pt; }}
-.ln td {{ padding: 1.5mm 1mm; vertical-align: top; }}
-.ln .r {{ text-align: right; }} .ln .c {{ text-align: center; }}
-.note {{ margin-top: 8mm; font-size: 8.5pt; }}
-.cut {{ border-top: 1px dotted #000; margin: 4mm 0; }}
-.bar {{ text-align: center; padding: 10px; background: #f1f5f9; }}
+.top {{ font-size: 6.5pt; font-weight: bold; margin: 0 0 3.4mm .2mm; }}
+table.dr {{ width: 100%; border-collapse: collapse; table-layout: fixed; border: 1.4px solid #000; }}
+.dr td {{ border: 1.1px solid #000; padding: 0 1.2mm; overflow: hidden; }}
+.t td {{ height: 8.9mm; }}
+.ttl {{ text-align: center; font-size: 14pt; }}
+.logo {{ text-align: center; }} .logo img {{ height: 6.2mm; vertical-align: middle; }}
+.y {{ background: #ffffcc; }}
+tr.y td {{ background: #ffffcc; }}
+.big td {{ font-size: 10.5pt; height: 6mm; }}
+.i td {{ font-size: 9pt; height: 5.6mm; }}
+.drno {{ font-weight: bold; font-size: 10.5pt !important; }}
+.h td {{ text-align: center; font-size: 10pt; height: 10.4mm; line-height: 1.15; padding: 0 .4mm; }}
+.it td {{ text-align: center; font-size: 7.6pt; height: 11.5mm; line-height: 1.1; }}
+.it .bin {{ font-size: 7pt; }}
+.it.g td {{ background: #c8c4c4; }}
+.n td {{ font-size: 7.6pt; vertical-align: top; height: 18.8mm; padding: .3mm .4mm; }}
+.n div {{ margin-bottom: 3.2mm; }}
+.n .qr {{ text-align: left; vertical-align: middle; padding-left: 2.5mm; }}
+.n .qr svg {{ width: 12mm; height: 12mm; }}
+.cut {{ border-top: 1.4px dotted #000; margin: 10mm 0 11mm; }}
+.bar {{ font-family: Arial; text-align: center; padding: 10px; background: #f1f5f9; }}
 .bar button {{ font-size: 14px; padding: 8px 18px; border-radius: 6px; border: 0; background: #1e3a5f; color: #fff; cursor: pointer; }}
-@media screen {{ body {{ background: #e5e7eb; }} .page {{ background: #fff; width: 210mm; height: 297mm; margin: 10px auto; padding: 10mm; }} }}
+@media screen {{ body {{ background: #e5e7eb; }} .page {{ background: #fff; margin: 10px auto; }} }}
 @media print {{ .bar {{ display: none; }} }}
-</style></head><body><div class="bar">{len(ds)} DR(s), one A4 each (TAFE copy + Vendor copy) &nbsp;
-<button onclick="window.print()">Print</button></div>{''.join(pages)}{auto}</body></html>"""
+</style></head><body><div class="bar">{len(ds)} DR(s), one A4 each (DR + Vendor Copy). Print on A4, Portrait, margins None.
+&nbsp; <button onclick="window.print()">Print</button></div>{pages}{auto}</body></html>"""

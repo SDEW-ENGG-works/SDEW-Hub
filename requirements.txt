@@ -1,6 +1,8 @@
 openpyxl>=3.1.0
 xlrd>=2.0.1
 pypdf>=4.0.0
+# DR copies: the QR code with the DR number
+segno>=1.6
 # website: starts the Vercel Sandbox (cloud browser) for the LEAP upload
 vercel-sandbox>=0.9
 # website: keeps the website's backups in Vercel Blob (Option A)
