@@ -84,7 +84,7 @@ def build(as_of=None):
     from ...services.cache import cached
     from ..db import get_setting
     as_of = as_of or date.today().isoformat()
-    extra = dict(as_of=as_of, settings=load_settings(), plants=plants(), fetched=get_setting("grin.fetched"))
+    extra = dict(as_of=as_of, settings=load_settings(), plants=plants(), fetched=get_setting("grin.fetched"), v=2)
     return cached(f"grin.status.{as_of}", STATUS_TABLES, lambda: _build(as_of), extra)
 
 
@@ -330,10 +330,13 @@ def _build(as_of):
     for c in counts.values():
         c["value"] = round(c["value"], 2)
     per_plant = defaultdict(lambda: defaultdict(int))
+    plant_values = defaultdict(lambda: defaultdict(float))     # plant -> status -> invoice value (cards per plant)
     for r in out:
         per_plant[r["plant"]][r["status"]] += 1
+        plant_values[r["plant"]][r["status"]] += r["amount"] or 0
     return dict(as_of=as_of, rows=out, counts=counts, order=ORDER, dates=dates, pay_check=check,
                 plants=[dict(plant=k, **v) for k, v in sorted(per_plant.items())],
+                plant_values={k: {x: round(y, 2) for x, y in v.items()} for k, v in plant_values.items()},
                 settings=dict(wait_days=s["wait_days"], credit_days=s["credit_days"], from_date=s["from_date"]),
                 untracked=[p["code"] for p in pl if p["party"] not in tracked_party],
                 built_at=datetime.now().isoformat(timespec="seconds"))

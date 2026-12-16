@@ -28,7 +28,10 @@ function render() {
         : 'Not fetched from TAFE Channel yet - press Fetch now.');
     const card = (key, title, p) => {
         const a = p.age || {}, tot = Object.values(a).reduce((x, y) => x + y, 0) || 1;
-        const sts = d.statuses.map(s => (p.status || {})[s] ? `${stb(s)}<b style="font-size:.78rem">${p.status[s]}</b>` : '').join(' ');
+        // counted from the pending list itself, so Open + Pending for invoice updation = the pending DRs (DRs invoiced
+        // from DR -> Invoice that TAFE still shows as pending are left out here too)
+        const stn = s => d.pending.filter(r => (!key || r.plant === key) && r.status === s).length;
+        const sts = d.statuses.map(s => stn(s) ? `${stb(s)}<b style="font-size:.78rem">${stn(s)}</b>` : '').join(' ');
         return `<div class="dr-card ${DR.plant === key ? 'on' : ''}" onclick="DR.plant='${key}';render()">
             <h3>${title}</h3>
             <div class="big">${p.pending || 0}<small>pending DRs</small></div>

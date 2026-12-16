@@ -70,8 +70,10 @@ function renderFresh(d) {
 }
 
 function renderCards(d) {
+    // a plant picked: the cards count that plant only
+    const pp = G.plant && d.plants.find(p => p.plant === G.plant), pv = (G.plant && (d.plant_values || {})[G.plant]) || {};
     document.getElementById('status-cards').innerHTML = d.order.map(s => {
-        const c = d.counts[s];
+        const c = pp ? { n: pp[s] || 0, value: pv[s] || 0 } : d.counts[s];
         return `<button class="st-card ${ST_CLASS[s]} ${G.status === s ? 'active' : ''}" data-s="${esc(s)}">
             <div class="k">${esc(s)}</div><div class="v">${inr(c.n, 0)}</div>
             <div class="s">₹${inr(c.value, 0)}</div><div class="h">${esc(ST_HINT[s] || '')}</div></button>`;
