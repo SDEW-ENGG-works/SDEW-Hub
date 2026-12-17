@@ -9,13 +9,16 @@ const r0 = v => (v === null || v === undefined || v === '') ? '' : Math.round(v)
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const monLabel = m => { if (!m) return ''; const [y, mo] = m.split('-'); return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+mo - 1] + "'" + y.slice(2); };
 const thisMonth = () => today().slice(0, 7);
-const pill = s => `<span class="pr-s ${s}">${s === 'DRAFT' ? 'Draft' : s === 'RELEASED' ? 'Released' : 'Superseded'}</span>`;
+const pill = s => `<span class="pr-s ${s}" title="${s === 'DRAFT' ? 'Can still be changed; not sent to Stores yet' : s === 'RELEASED' ? 'The plan Stores works from' : 'A newer version was released after this one'}">${s === 'DRAFT' ? 'Draft' : s === 'RELEASED' ? 'Released to Stores' : 'Replaced by a newer version'}</span>`;
 const norm = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function switchView(v) {
     if (v !== 'prep' && PR.dirty && !window.confirm('The schedule has changes not saved. Leave anyway?')) return;
     document.querySelectorAll('.view-section').forEach(s => s.classList.toggle('active', s.id === v + '-view'));
     VIEWS.forEach(k => $('nav-' + k + '-btn').classList.toggle('active', k === v));
+    WK.view = v;
+    if (history.replaceState) history.replaceState(null, '', '#' + v);
+    drawSteps();
     if (v === 'prep') loadList();
     if (v === 'tafe') loadTafe();
     if (v === 'procure') loadProcureList();
@@ -24,6 +27,97 @@ function switchView(v) {
 }
 
 window.addEventListener('beforeunload', e => { if (PR.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------------------------------------------------------------- working on: one plant and month for every step
+const WK = { plant: 'DBR', month: null, view: 'prep', st: null };
+const STEPS = [['tafe', 'TAFE schedule'], ['prep', 'SDEW schedule'], ['procure', 'Parts to buy'], ['floor', 'Shop floor'], ['supply', 'Schedule vs supply']];
+
+function loadWork() {
+    try { Object.assign(WK, JSON.parse(localStorage.getItem('production.work') || '{}')); } catch (e) { /* defaults */ }
+    if (!WK.month) WK.month = thisMonth();
+}
+
+function fillWork() {
+    const months = new Set(PR.meta.months.map(m => m.month));
+    for (let i = -6; i <= 3; i++) months.add(ymAdd(thisMonth(), i));
+    months.add(WK.month);
+    $('wk-month').innerHTML = [...months].sort().reverse().map(m => `<option value="${m}">${monLabel(m)}${m === thisMonth() ? ' (this month)' : ''}</option>`).join('');
+    $('wk-plant').innerHTML = PR.meta.plants.map(p => `<option value="${esc(p.code)}">${esc(p.code)}</option>`).join('');
+    if (!PR.meta.plants.some(p => p.code === WK.plant)) WK.plant = (PR.meta.plants[0] || {}).code || 'DBR';
+    $('wk-plant').value = WK.plant; $('wk-month').value = WK.month;
+    syncWork();
+}
+
+// every tab's own plant / month boxes follow the bar (the 'show every …' boxes widen the lists)
+function syncWork() {
+    const all = $('list-all').checked, tfAll = $('tf-all').checked;
+    $('list-plant').value = all ? '' : WK.plant;
+    setOpt($('list-month'), all ? '' : WK.month);
+    $('tf-plant').value = WK.plant;
+    $('tf-list-plant').value = tfAll ? '' : WK.plant;
+    setOpt($('tf-list-month'), tfAll ? '' : WK.month);
+    $('sv-plant').value = WK.plant;
+    $('fl-plant').value = WK.plant;
+    const lbl = `${WK.plant} ${monLabel(WK.month)}`;
+    $('tf-title').textContent = `Upload TAFE's schedule for ${lbl}`;
+    $('tf-list-title').textContent = tfAll ? `Revisions kept for ${WK.plant}, every month` : `Revisions kept for ${lbl}`;
+    $('list-title').textContent = all ? 'SDEW schedules, every plant and month' : `SDEW schedule versions for ${lbl}`;
+}
+
+function setOpt(sel, v) {           // a month box may not list the month yet
+    if (v && ![...sel.options].some(o => o.value === v)) sel.insertAdjacentHTML('beforeend', `<option value="${v}">${monLabel(v)}</option>`);
+    sel.value = v;
+}
+
+async function setWork() {
+    if (PR.dirty && !window.confirm('The schedule open has changes not saved. Leave them?')) { $('wk-plant').value = WK.plant; $('wk-month').value = WK.month; return; }
+    WK.plant = $('wk-plant').value; WK.month = $('wk-month').value;
+    localStorage.setItem('production.work', JSON.stringify({ plant: WK.plant, month: WK.month }));
+    PR.dirty = false; PR.cur = null; $('ed').style.display = 'none';
+    TF.cmp = null; $('cmp-card').style.display = 'none'; $('tf-check').innerHTML = '';
+    if (typeof FL !== 'undefined') { FL.plan = null; FL.calMonth = WK.month; if (FL.day && FL.day.slice(0, 7) !== WK.month) FL.day = WK.month === thisMonth() ? today() : WK.month + '-01'; }
+    $('sv-from').value = ''; $('sv-to').value = ''; SV.month = null;
+    syncWork();
+    await loadSteps();
+    switchView(WK.view);
+}
+
+// where the month stands: TAFE revisions, SDEW schedule, released?, shop floor tasks
+async function loadSteps() {
+    const q = `month=${WK.month}&plant=${encodeURIComponent(WK.plant)}`;
+    try {
+        const [t, s, c] = await Promise.all([api('/api/production/tafe?' + q), api('/api/production/schedules?' + q),
+            api('/api/production/ic/calendar?' + q).catch(() => ({ days: {} }))]);
+        const revs = t.revisions, sch = s.schedules;
+        WK.st = { revs, latest: revs[0] || null, draft: sch.find(x => x.status === 'DRAFT') || null,
+            released: sch.find(x => x.status === 'RELEASED') || null, all: sch,
+            tasks: Object.values(c.days || {}).reduce((a, d) => a + (d.tasks || 0), 0) };
+    } catch (e) { WK.st = null; }
+    drawSteps();
+}
+
+function drawSteps() {
+    const st = WK.st;
+    if (!st) { $('wk-steps').innerHTML = ''; return; }
+    const lbl = monLabel(WK.month);
+    const newer = st.latest && st.released && st.released.released_at && st.latest.created_at > st.released.released_at;
+    const info = {
+        tafe: st.latest ? [true, `${st.revs.length} revision(s) kept; latest R${st.latest.rev_no}, received ${shortDate(st.latest.received_on)}`] : [false, `Upload TAFE's ${lbl} schedule`],
+        prep: st.released && !st.draft && newer ? [false, `V${st.released.version} released, but TAFE sent R${st.latest.rev_no} after it: Make changes`]
+            : st.released ? [true, `V${st.released.version} released to Stores${st.draft ? `; draft V${st.draft.version} open` : ''}`]
+            : st.draft ? [false, `Draft V${st.draft.version}: finish it and release it to Stores`] : [false, st.latest ? `Start it from TAFE's R${st.latest.rev_no}` : 'After step 1'],
+        procure: st.released ? [true, `Ready for V${st.released.version}`] : [false, 'After the SDEW schedule is released'],
+        floor: [st.tasks > 0, st.tasks ? `${st.tasks} task(s) given this month` : 'Give parts to production day by day'],
+        supply: [null, 'Check supply against the schedule'],
+    };
+    const next = ['tafe', 'prep', 'procure'].find(k => !info[k][0]) || 'floor';
+    WK.next = next;
+    $('wk-steps').innerHTML = STEPS.map(([k, l], i) => {
+        const [done, txt] = info[k];
+        return `<button class="pr-stepcard ${k === WK.view ? 'on' : ''} ${done ? 'done' : ''} ${k === next ? 'next' : ''}" onclick="switchView('${k}')">
+            <span class="pr-step">${done ? '✓' : i + 1}</span><span><b>${l}</b>${k === next ? ' <em>next</em>' : ''}<small>${esc(txt)}</small></span></button>`;
+    }).join('');
+}
 
 async function loadMeta() {
     PR.meta = await api('/api/production/meta');
@@ -34,7 +128,7 @@ async function loadMeta() {
     const v = $('tf-month').value;
     const near = [];
     for (let i = -1; i < 4; i++) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + i); near.push(d.toISOString().slice(0, 7)); }
-    $('tf-month').innerHTML = '<option value="">Firm month of the file</option>' + near.map(m => `<option value="${m}">${monLabel(m)}</option>`).join('');
+    $('tf-month').innerHTML = '<option value="">No, the month chosen at the top</option>' + near.map(m => `<option value="${m}">${monLabel(m)}</option>`).join('');
     $('tf-month').value = v;
     $('dl-parts').innerHTML = PR.meta.parts.map(p => `<option value="${esc(p.part)}">${esc(p.name || '')}</option>`).join('');
     $('ps-reason').innerHTML = PR.meta.reasons.map(r => `<option>${esc(r)}</option>`).join('');
@@ -43,6 +137,7 @@ async function loadMeta() {
         el.innerHTML = (el.dataset.all ? '<option value="">All plants</option>' : '') + PR.meta.plants.map(p => `<option value="${esc(p.code)}">${esc(p.code)}</option>`).join('');
         el.value = v || (el.dataset.all ? '' : 'DBR');
     });
+    fillWork();
 }
 
 // ---------------------------------------------------------------- list of SDEW schedules
@@ -50,19 +145,55 @@ async function loadList() {
     let d;
     try { d = await api(`/api/production/schedules?month=${encodeURIComponent($('list-month').value)}&plant=${encodeURIComponent($('list-plant').value)}`); } catch (e) { return showToast(esc(e.message), 'danger'); }
     PR.list = d.schedules;
+    drawNext();
     $('list-table').innerHTML = '<thead><tr><th>Plant</th><th>Month</th><th>Version</th><th>Status</th><th>Started from</th><th class="num">Lines</th><th class="num">Total qty</th><th>Last change</th><th>Released</th><th></th></tr></thead><tbody>'
         + (d.schedules.map(s => `<tr><td>${esc(s.plant)}</td><td><b>${esc(s.month_label)}</b></td><td>V${s.version}</td><td>${pill(s.status)}</td><td>${esc(s.based_on || '')}</td>
             <td class="num">${s.lines}</td><td class="num">${r0(s.total)}</td><td class="hint no-margin">${when(s.updated_at)} ${esc(s.updated_by || '')}</td>
             <td class="hint no-margin">${s.released_at ? when(s.released_at) + ' ' + esc(s.released_by || '') : ''}</td>
             <td><button class="btn btn-primary btn-sm" onclick="openSched(${s.id})">${s.status === 'DRAFT' ? 'Edit' : 'Open'}</button></td></tr>`).join('')
-            || '<tr><td colspan="10" class="muted-cell">No SDEW schedule yet. Press New schedule.</td></tr>') + '</tbody>';
+            || `<tr><td colspan="10" class="muted-cell">No SDEW schedule yet${$('list-all').checked ? '' : ' for ' + esc(WK.plant) + ' ' + monLabel(WK.month)}: start it in the box above.</td></tr>`) + '</tbody>';
+}
+
+// the one thing to do next for the month chosen at the top
+async function drawNext() {
+    const lbl = `${esc(WK.plant)} ${monLabel(WK.month)}`;
+    let sch = PR.list.filter(x => x.plant === WK.plant && x.month === WK.month);
+    if ($('list-all').checked) { try { sch = (await api(`/api/production/schedules?month=${WK.month}&plant=${encodeURIComponent(WK.plant)}`)).schedules; } catch (e) { /* as listed */ } }
+    const draft = sch.find(x => x.status === 'DRAFT'), rel = sch.find(x => x.status === 'RELEASED');
+    const latest = WK.st && WK.st.latest;
+    const other = `<button class="btn btn-outline" onclick="openNew()">Other ways to start…</button>`;
+    let h;
+    if (draft) h = `<div><b>A draft of the ${lbl} schedule is open for changes (V${draft.version}).</b>
+            <p class="hint no-margin">Change quantities, add lines, press Save. When it is final, press Release to Stores.</p></div>
+        <button class="btn btn-primary" onclick="openSched(${draft.id})">Open the draft</button>`;
+    else if (rel) h = `<div><b>The ${lbl} schedule is released to Stores (V${rel.version}).</b>
+            <p class="hint no-margin">${latest && rel.released_at && latest.created_at > rel.released_at ? `TAFE sent R${latest.rev_no} after it was released: open it and press Make changes to bring it up to date. ` : ''}Step 3 shows the parts to buy for it.</p></div>
+        <button class="btn btn-outline" onclick="openSched(${rel.id})">Open it</button><button class="btn btn-primary" onclick="gotoProcure(${rel.id})">Step 3: parts to buy →</button>`;
+    else if (latest) h = `<div><b>No SDEW schedule for ${lbl} yet.</b>
+            <p class="hint no-margin">Start it from TAFE's latest schedule (R${latest.rev_no}, received ${shortDate(latest.received_on)}, ${latest.parts} parts, ${r0(latest.total)} nos). You can change it before you release it.</p></div>
+        <button class="btn btn-primary" id="pp-start" onclick="startFromTafe(${latest.id})">Start from TAFE's R${latest.rev_no}</button>${other}`;
+    else h = `<div><b>TAFE's ${lbl} schedule is not uploaded yet.</b>
+            <p class="hint no-margin">Upload it in step 1 first, so the SDEW schedule can start from it. Or start blank, or copy another SDEW schedule.</p></div>
+        <button class="btn btn-primary" onclick="switchView('tafe')">Step 1: upload TAFE's schedule</button>${other}`;
+    $('pp-next').innerHTML = h;
+}
+
+async function startFromTafe(revId) {
+    setBusy($('pp-start'), true, 'Starting…');
+    let d;
+    try { d = await apiJson('/api/production/schedules', 'POST', { month: WK.month, plant: WK.plant, start: 'tafe', rev_id: revId }); }
+    catch (e) { setBusy($('pp-start'), false); return showToast(esc(e.message), 'danger', 7000); }
+    showToast(`Draft ${esc(d.plant)} ${esc(d.month_label)} V${d.version} started from TAFE's schedule`, 'success');
+    await Promise.all([loadMeta(), loadSteps()]);
+    await loadList();
+    show(d);
 }
 
 // ---------------------------------------------------------------- new schedule
 async function openNew() {
     if (PR.dirty && !window.confirm('The schedule open has changes not saved. Continue?')) return;
-    $('nw-month').value = $('list-month').value || thisMonth();
-    $('nw-plant').value = $('list-plant').value || 'DBR';
+    $('nw-month').value = WK.month;
+    $('nw-plant').value = WK.plant;
     $('nw-note').value = '';
     openModal('new-modal');
     await fillStarts();
@@ -89,8 +220,7 @@ async function createSched() {
     try { d = await apiJson('/api/production/schedules', 'POST', b); } catch (e) { return showToast(esc(e.message), 'danger', 6000); }
     closeModal('new-modal');
     showToast(`Draft ${esc(d.plant)} ${esc(d.month_label)} V${d.version} made`, 'success');
-    await loadMeta();
-    $('list-month').value = d.month;
+    await Promise.all([loadMeta(), loadSteps()]);
     await loadList();
     show(d);
 }
@@ -112,6 +242,10 @@ function show(d) {
     $('ed-title').textContent = `SDEW schedule ${d.plant} ${d.month_label} · V${d.version}`;
     $('ed-status').innerHTML = pill(d.status) + (d.status !== 'DRAFT' && d.stores_sched_id ? (d.in_stores === false ? ' <span class="st-red">deleted in Stores</span>' : ' <span class="hint no-margin">sent to Stores</span>') : '');
     $('ed-based').textContent = 'Started from ' + (d.based_on || '') + (d.released_at ? ` · released ${when(d.released_at)} ${d.released_by || ''}` : '');
+    $('ed-help').innerHTML = draft
+        ? 'Draft: change the quantities, add lines (<b>+ Add line</b>, <b>Paste from Excel</b>, or <b>Add</b> on a part TAFE asked for below), then <b>Save</b>. When it is final, press <b>Release to Stores</b>.'
+        : d.status === 'RELEASED' ? 'Released: this is the plan Stores works from, so it is not changed. To change it, press <b>Make changes (new version)</b>: you get a draft copy, and releasing it replaces this one.'
+            : 'Replaced: a newer version of this month was released after this one. It is kept only to look back.';
     document.querySelectorAll('.pr-draft').forEach(e => { e.style.display = draft ? '' : 'none'; });
     document.querySelectorAll('.pr-rel').forEach(e => { e.style.display = draft ? 'none' : ''; });
     $('ed-note').value = d.note || '';
@@ -159,7 +293,7 @@ function renderStats() {
     PR.lines.forEach(x => { byR[x.reason] = (byR[x.reason] || 0) + (parseFloat(x.qty) || 0); });
     const tr = d.tafe_rev;
     const stats = [['Parts', Object.keys(tot).length], ['SDEW total qty', r0(sdew)],
-        [tr ? `TAFE total (R${tr.rev_no})` : 'TAFE revision', tr ? r0(d.totals.tafe) : 'none kept for this month'],
+        [tr ? `TAFE total (R${tr.rev_no})` : 'TAFE schedule', tr ? r0(d.totals.tafe) : 'not uploaded for this month'],
         ...Object.entries(byR).filter(([, v]) => v).map(([k, v]) => [k, r0(v)])];
     $('ed-stats').innerHTML = stats.map(([l, v]) => `<div class="st-stat"><small>${esc(l)}</small><b>${v}</b></div>`).join('');
 }
@@ -172,8 +306,8 @@ function renderLines() {
     const tot = partTotals(), shown = new Set();
     const tr = d.tafe_rev;
     const reasons = PR.meta.reasons;
-    let h = `<thead><tr><th>#</th><th>Part no</th><th>Description</th><th class="num">SDEW qty</th><th class="num">TAFE qty${tr ? ' (R' + tr.rev_no + ')' : ''}</th>
-        <th class="num">Difference</th><th>Reason</th><th>Customer</th><th>Note</th>${draft ? '<th></th>' : ''}</tr></thead><tbody>`;
+    let h = `<thead><tr><th>#</th><th>Part no</th><th>Description</th><th class="num">SDEW qty</th><th class="num" title="TAFE's quantity in its latest revision">TAFE asks${tr ? ' (R' + tr.rev_no + ')' : ''}</th>
+        <th class="num" title="SDEW qty minus TAFE's">More / less than TAFE</th><th>Why (reason)</th><th>Customer</th><th>Note</th>${draft ? '<th></th>' : ''}</tr></thead><tbody>`;
     PR.lines.forEach((x, i) => {
         const k = norm(x.part);
         if (q && !k.includes(q) && !norm(x.descr).includes(q)) return;
@@ -280,15 +414,15 @@ async function releaseSched() {
     if (!ok) return;
     let r;
     try { r = await apiJson(`/api/production/schedules/${d.id}/release`, 'POST'); } catch (e) { return showToast(esc(e.message), 'danger', 7000); }
-    showToast(`Released to Stores: ${esc(r.month_label)} V${r.version}`, 'success');
-    show(r); loadList();
+    showToast(`Released to Stores: ${esc(r.month_label)} V${r.version}. Step 3 now shows the parts to buy.`, 'success', 6000);
+    show(r); loadList(); loadSteps();
 }
 
 async function newVersion() {
     let r;
     try { r = await apiJson(`/api/production/schedules/${PR.cur.id}/new-version`, 'POST'); } catch (e) { return showToast(esc(e.message), 'danger', 7000); }
-    showToast(`Draft V${r.version} made from V${PR.cur.version}`, 'success');
-    show(r); loadList();
+    showToast(`Draft V${r.version} made from V${PR.cur.version}: change it, then release it`, 'success', 6000);
+    show(r); loadList(); loadSteps();
 }
 
 async function deleteDraft() {
@@ -296,7 +430,7 @@ async function deleteDraft() {
     if (!(await confirmBox(`Delete the draft ${d.month_label} V${d.version}?`, 'Its lines are deleted. Released versions are not touched.'))) return;
     try { await api('/api/production/schedules/' + d.id, { method: 'DELETE' }); } catch (e) { return showToast(esc(e.message), 'danger'); }
     PR.dirty = false; PR.cur = null; $('ed').style.display = 'none';
-    showToast('Draft deleted', 'success'); loadList();
+    showToast('Draft deleted', 'success'); loadList(); loadSteps();
 }
 
 function downloadSched() {
@@ -304,7 +438,7 @@ function downloadSched() {
     downloadFile(`/api/production/schedules/${PR.cur.id}.xlsx`, $('ed-xlsx'), 'SDEW schedule.xlsx');
 }
 
-function gotoProcure() { PC.want = PR.cur.id; switchView('procure'); }
+function gotoProcure(id) { PC.want = id || PR.cur.id; switchView('procure'); }
 
 // ---------------------------------------------------------------- TAFE revisions
 function readFile(input) {
@@ -323,9 +457,15 @@ const CHG = { added: 'Added', removed: 'Removed', up: 'More', down: 'Less' };
 async function uploadTafe(save) {
     const f = await readFile($('tf-file'));
     if (!f) return showToast('Choose TAFE\'s schedule Excel first', 'danger');
-    const b = { ...f, plant: $('tf-plant').value, sheet: $('tf-sheet').value || null, month: $('tf-month').value || null, received_on: $('tf-date').value, label: $('tf-label').value, save };
+    const month = $('tf-month').value || WK.month;
+    const b = { ...f, plant: WK.plant, sheet: $('tf-sheet').value || null, month, received_on: $('tf-date').value, label: $('tf-label').value, save };
     let d;
-    try { d = await apiJson('/api/production/tafe', 'POST', b); } catch (e) { return showToast(esc(e.message), 'danger', 7000); }
+    try { d = await apiJson('/api/production/tafe', 'POST', b); } catch (e) {
+        const m = /has no column for/.test(e.message)
+            ? `${esc(e.message)}. Choose that month at the top (Working on), or under More options if the file is for another month.` : esc(e.message);
+        $('tf-check').innerHTML = `<div class="sv-note">${m}</div>`;
+        return showToast(m, 'danger', 9000);
+    }
     TF.check = d;
     if (d.sheets.length > 1) {
         $('tf-sheet').style.display = '';
@@ -333,18 +473,18 @@ async function uploadTafe(save) {
     }
     $('tf-save').disabled = d.saved;
     const ch = d.changes;
-    $('tf-check').innerHTML = `<p class="hint">Sheet <b>${esc(d.sheet)}</b> · months in the file: ${d.months.map(monLabel).join(', ')}.
-        This is <b>${esc(d.plant)} ${monLabel(d.month)} R${d.rev_no}</b>: ${d.parts} parts, ${r0(d.total)} nos.
-        ${d.compared_with ? `Against ${d.compared_with}: ${ch.length ? ch.length + ' change(s)' : 'no change'}.` : 'The first revision kept for this month.'}
-        ${d.saved ? '<b>Kept.</b>' : 'Press Keep revision.'}</p>`
+    $('tf-check').innerHTML = `<div class="pr-result ${d.saved ? 'ok' : ''}"><p>TAFE's schedule for <b>${esc(d.plant)} ${monLabel(d.month)}</b>: ${d.parts} parts, ${r0(d.total)} nos.
+        It ${d.saved ? 'is kept as' : 'will be kept as'} <b>revision R${d.rev_no}</b>
+        ${d.compared_with ? `· compared with ${d.compared_with}: ${ch.length ? `<b>${ch.length} change(s)</b>, listed below` : 'no change'}.` : '· the first one for this month.'}</p>
+        <p class="hint no-margin">Read from sheet "${esc(d.sheet)}" (months in the file: ${d.months.map(monLabel).join(', ')}).</p>
+        ${d.saved ? `<p class="no-margin"><b>Kept.</b> Next: <button class="btn btn-primary btn-sm" onclick="switchView('prep')">Step 2: SDEW schedule →</button></p>` : '<p class="no-margin">If that is right, press <b>Keep it</b>.</p>'}</div>`
         + (ch.length && d.compared_with ? '<div class="table-wrapper"><table class="data-table compact"><thead><tr><th>Part no</th><th>Description</th><th>Change</th><th class="num">Was</th><th class="num">Now</th></tr></thead><tbody>'
             + ch.map(c => `<tr><td><b>${esc(c.part)}</b></td><td>${esc(c.descr || '')}</td><td class="${c.change === 'down' || c.change === 'removed' ? 'pr-down' : 'pr-up'}">${CHG[c.change]}</td>
                 <td class="num">${r0(c.old)}</td><td class="num">${r0(c.new)}</td></tr>`).join('') + '</tbody></table></div>' : '');
     if (d.saved) {
-        $('tf-file').value = ''; $('tf-label').value = '';
+        $('tf-file').value = ''; $('tf-label').value = ''; $('tf-month').value = '';
         await loadMeta();
-        $('tf-list-month').value = d.month;
-        $('tf-list-plant').value = d.plant;
+        loadSteps();
         loadTafe();
     }
 }
@@ -352,24 +492,24 @@ async function uploadTafe(save) {
 async function loadTafe() {
     let d;
     try { d = await api(`/api/production/tafe?month=${encodeURIComponent($('tf-list-month').value)}&plant=${encodeURIComponent($('tf-list-plant').value)}`); } catch (e) { return showToast(esc(e.message), 'danger'); }
-    $('tf-table').innerHTML = '<thead><tr><th>Plant</th><th>Month</th><th>Revision</th><th>Received</th><th>Label</th><th>File</th><th>Months in file</th><th class="num">Parts</th><th class="num">Total (month)</th><th>Kept by</th><th></th></tr></thead><tbody>'
+    $('tf-table').innerHTML = '<thead><tr><th>Plant</th><th>Month</th><th>Revision</th><th>Received</th><th>Note</th><th>File</th><th>Months in the file</th><th class="num">Parts</th><th class="num">Total nos</th><th>Uploaded by</th><th></th></tr></thead><tbody>'
         + (d.revisions.map(r => `<tr><td>${esc(r.plant)}</td><td><b>${esc(r.month_label)}</b></td><td><b>R${r.rev_no}</b></td><td>${shortDate(r.received_on)}</td><td>${esc(r.label || '')}</td>
             <td class="hint no-margin">${esc(r.file_name || '')}</td><td class="hint no-margin">${esc(r.months.join(', '))}</td><td class="num">${r.parts}</td><td class="num">${r0(r.total)}</td>
             <td class="hint no-margin">${esc(r.created_by || '')} ${when(r.created_at)}</td>
             <td style="white-space:nowrap"><button class="btn btn-outline btn-sm" onclick="loadCompare('${r.month}', '${esc(r.plant)}')">Compare</button>
             <button class="btn btn-outline btn-sm" onclick="deleteTafe(${r.id}, '${esc(r.plant)} ${esc(r.month_label)} R${r.rev_no}')">Remove</button></td></tr>`).join('')
-            || '<tr><td colspan="11" class="muted-cell">No TAFE revision kept yet.</td></tr>') + '</tbody>';
+            || `<tr><td colspan="11" class="muted-cell">Nothing uploaded${$('tf-all').checked ? ` for ${esc(WK.plant)}` : ` for ${esc(WK.plant)} ${monLabel(WK.month)}`} yet: upload TAFE's schedule above.</td></tr>`) + '</tbody>';
 }
 
 async function deleteTafe(id, name) {
     if (!(await confirmBox(`Remove TAFE ${name}?`, 'The revision and its quantities are removed. SDEW schedules made from it are not changed.'))) return;
     try { await api('/api/production/tafe/' + id, { method: 'DELETE' }); } catch (e) { return showToast(esc(e.message), 'danger'); }
-    showToast('Removed', 'success'); loadTafe();
+    showToast('Removed', 'success'); loadTafe(); loadSteps();
 }
 
 async function loadCompare(month, plant) {
-    const m = month || $('tf-list-month').value || (PR.meta.months[0] || {}).month;
-    const pl = plant || $('tf-list-plant').value || 'DBR';
+    const m = month || WK.month;
+    const pl = plant || WK.plant;
     if (!m) return showToast('Keep a TAFE revision first', 'warning');
     try { TF.cmp = await api(`/api/production/tafe/compare?month=${m}&plant=${encodeURIComponent(pl)}`); } catch (e) { return showToast(esc(e.message), 'danger'); }
     $('cmp-card').style.display = '';
@@ -379,7 +519,7 @@ async function loadCompare(month, plant) {
 
 function renderCompare() {
     const d = TF.cmp, only = $('cmp-only').checked;
-    $('cmp-title').textContent = `${d.plant} ${d.month_label}: ${d.revisions.length} TAFE revision(s) side by side`;
+    $('cmp-title').textContent = d.revisions.length ? `${d.plant} ${d.month_label}: TAFE's ${d.revisions.length} revision(s) side by side (green = more than before, red = less)` : `Nothing uploaded for ${d.plant} ${d.month_label} yet`;
     const tot = d.revisions.map((_, i) => d.parts.reduce((a, p) => a + (p.qty[i] || 0), 0));
     $('cmp-table').innerHTML = `<thead><tr><th>Part no</th><th>Description</th>${d.revisions.map(r => `<th class="num">R${r.rev_no}<br><small>${shortDate(r.received_on)}</small></th>`).join('')}</tr></thead><tbody>`
         + d.parts.filter(p => !only || p.changed).map(p => `<tr class="${p.changed ? 'pr-chg' : ''}"><td><b>${esc(p.part)}</b></td><td>${esc(p.descr || '')}</td>
@@ -391,14 +531,14 @@ async function importSheets(save) {
     const f = await readFile($('tf-file'));
     if (!f) return showToast('Choose the schedule Excel first', 'danger');
     let d;
-    try { d = await apiJson('/api/production/tafe/sheets', 'POST', { ...f, plant: $('tf-plant').value, save }); } catch (e) { return showToast(esc(e.message), 'danger', 7000); }
+    try { d = await apiJson('/api/production/tafe/sheets', 'POST', { ...f, plant: WK.plant, save }); } catch (e) { return showToast(esc(e.message), 'danger', 7000); }
     const keep = d.sheets.filter(x => x.keep && x.month).length;
     $('tf-sheets-save').disabled = d.saved || !keep;
-    $('tf-check').innerHTML = `<p class="hint">${esc(d.file)} · plant <b>${esc(d.plant)}</b>: ${d.sheets.length} sheet(s), ${keep} month(s) to keep. ${d.saved ? `<b>Kept ${d.kept}.</b>` : keep ? 'Press Keep all months.' : ''}</p>
-        <div class="table-wrapper"><table class="data-table compact"><thead><tr><th>Sheet</th><th>Firm month</th><th class="num">Parts</th><th class="num">Total</th><th></th></tr></thead><tbody>`
+    $('tf-check').innerHTML = `<p class="hint">${esc(d.file)} · plant <b>${esc(d.plant)}</b>: ${d.sheets.length} sheet(s), ${keep} month(s) to keep. ${d.saved ? `<b>Kept ${d.kept}.</b>` : keep ? 'If that is right, press Keep all months.' : 'Nothing new to keep.'}</p>
+        <div class="table-wrapper"><table class="data-table compact"><thead><tr><th>Sheet</th><th>Month</th><th class="num">Parts</th><th class="num">Total</th><th></th></tr></thead><tbody>`
         + d.sheets.map(x => `<tr><td>${esc(x.sheet)}</td><td><b>${esc(x.label || '')}</b></td><td class="num">${x.parts ?? ''}</td><td class="num">${r0(x.total)}</td><td class="hint no-margin">${esc(x.note || '')}</td></tr>`).join('')
         + '</tbody></table></div>';
-    if (d.saved) { $('tf-file').value = ''; await loadMeta(); $('tf-list-plant').value = d.plant; $('tf-list-month').value = ''; loadTafe(); }
+    if (d.saved) { $('tf-file').value = ''; await loadMeta(); $('tf-all').checked = true; syncWork(); loadTafe(); loadSteps(); }
 }
 
 // ---------------------------------------------------------------- schedule vs supply
@@ -424,11 +564,12 @@ async function loadSupply(fresh) {
     if (fresh || !SV.src || SV.src.plant !== pl) {
         try { SV.src = await api('/api/production/supply/sources?plant=' + encodeURIComponent(pl)); } catch (e) { return showToast(esc(e.message), 'danger'); }
         const s = SV.src;
-        $('sv-sources').innerHTML = [
+        $('sv-sources').innerHTML = 'Schedule = TAFE\'s schedules uploaded in step 1. DR raised = the DRs in the Pending DRs app. Supplied = SDEW\'s invoices pulled from Tally by GRIN &amp; Payments.<br>' + [
             `<b>Tally invoices</b> (${esc(s.tally.app)}): ${s.tally.invoices ? `${r0(s.tally.invoices)} to ${esc(s.party)}, ${shortDate(s.tally.first)} – ${shortDate(s.tally.last)}, last pulled ${when(s.tally.pulled_at)}` : 'none yet'}`,
             `<b>DRs</b> (${esc(s.drs.app)}): ${s.drs.drs ? `${r0(s.drs.drs)} DRs, ${shortDate(s.drs.first)} – ${shortDate(s.drs.last)}, last fetched ${when(s.drs.fetched_at)}` : 'none yet'}`,
-            `<b>TAFE schedules</b>: ${s.schedule.revisions ? `${s.schedule.revisions} revision(s), ${monLabel(s.schedule.first)} – ${monLabel(s.schedule.last)}` : 'none kept yet (TAFE revisions tab)'}`].join(' &nbsp;·&nbsp; ');
+            `<b>TAFE schedules</b>: ${s.schedule.revisions ? `${s.schedule.revisions} revision(s), ${monLabel(s.schedule.first)} – ${monLabel(s.schedule.last)}` : 'none uploaded yet (step 1)'}`].join(' &nbsp;·&nbsp; ');
     }
+    if (!$('sv-from').value && !$('sv-to').value) { $('sv-to').value = WK.month; $('sv-from').value = ymAdd(WK.month, -5); }   // 6 months up to the month chosen
     // while a year is being typed into a month box (2, 20, 202 ...) wait quietly for a full, sensible range
     const f = $('sv-from').value, to = $('sv-to').value, ok = v => !v || /^(19|20)\d\d-\d\d$/.test(v);
     if (!ok(f) || !ok(to) || (f && to && f > to)) return;
@@ -440,9 +581,9 @@ async function loadSupply(fresh) {
     $('sv-from').value = d.m1; $('sv-to').value = d.m2;
     const t = d.totals;
     $('sv-title').textContent = `${d.plant}${d.part ? ' · ' + d.part + (d.part_name ? ' ' + d.part_name : '') : ' · all scheduled parts'} · ${monLabel(d.m1)} – ${monLabel(d.m2)}`;
-    $('sv-stats').innerHTML = [['Schedule (Nos)', r0(t.schedule)], ['DR raised', r0(t.dr)], ['Supplied (all parts)', r0(t.supplied)],
-        ['Supplied of scheduled parts', r0(t.supplied_in_sched_months)], ['Supplied % of schedule', t.supply_pct === null ? '–' : t.supply_pct + '%'],
-        ['Short of schedule', r0(Math.max(t.schedule - t.supplied_in_sched_months, 0))]]
+    $('sv-stats').innerHTML = [['TAFE scheduled (nos)', r0(t.schedule)], ['DRs raised by TAFE', r0(t.dr)], ['SDEW supplied, every part', r0(t.supplied)],
+        ['Supplied of the scheduled parts', r0(t.supplied_in_sched_months)], ['Supplied as % of schedule', t.supply_pct === null ? '–' : t.supply_pct + '%'],
+        ['Still short of the schedule', r0(Math.max(t.schedule - t.supplied_in_sched_months, 0))]]
         .map(([l, v]) => `<div class="st-stat"><small>${esc(l)}</small><b>${v}</b></div>`).join('');
     $('sv-legend').innerHTML = SERIES.map(([, l, c]) => `<span><i style="background:var(${c})"></i>${l}</span>`).join('');
     $('sv-notes').innerHTML = d.notes.map(n => `<div class="sv-note">${esc(n)}</div>`).join('');
@@ -566,11 +707,13 @@ async function loadProcureList() {
     let d;
     try { d = await api('/api/production/schedules'); } catch (e) { return showToast(esc(e.message), 'danger'); }
     const rel = d.schedules.filter(s => s.status !== 'DRAFT');
-    const cur = PC.want || $('pc-sched').value;
+    // the released schedule of the plant and month chosen at the top, unless one was asked for
+    const mine = rel.find(s => s.plant === WK.plant && s.month === WK.month && s.status === 'RELEASED');
+    const cur = PC.want || (mine && mine.id) || '';
     PC.want = null;
-    $('pc-sched').innerHTML = rel.map(s => `<option value="${s.id}">${esc(s.plant)} ${esc(s.month_label)} V${s.version}${s.status === 'SUPERSEDED' ? ' (superseded)' : ''}</option>`).join('')
-        || '<option value="">No released schedule yet</option>';
-    if (cur && rel.some(s => String(s.id) === String(cur))) $('pc-sched').value = cur;
+    $('pc-sched').innerHTML = (mine ? '' : `<option value="">${esc(WK.plant)} ${monLabel(WK.month)}: not released yet</option>`)
+        + rel.map(s => `<option value="${s.id}">${esc(s.plant)} ${esc(s.month_label)} V${s.version}${s.status === 'SUPERSEDED' ? ' (replaced by a newer version)' : ''}</option>`).join('');
+    $('pc-sched').value = cur && rel.some(s => String(s.id) === String(cur)) ? cur : '';
     loadProcure();
 }
 
@@ -578,15 +721,20 @@ const pcParams = () => { const a = $('pc-allow').value; return a !== '' ? 'allow
 
 async function loadProcure() {
     const id = $('pc-sched').value;
-    if (!id) { $('pc-stats').innerHTML = ''; $('pc-tabs').innerHTML = ''; $('pc-table').innerHTML = '<tbody><tr><td class="muted-cell">Release an SDEW schedule in Schedule preparation first.</td></tr></tbody>'; return; }
+    if (!id) {
+        $('pc-stats').innerHTML = ''; $('pc-tabs').innerHTML = '';
+        $('pc-table').innerHTML = `<tbody><tr><td class="muted-cell">The ${esc(WK.plant)} ${monLabel(WK.month)} SDEW schedule is not released yet. Release it in step 2, then the parts to buy show here.
+            <br><button class="btn btn-primary btn-sm" style="margin-top:.5rem" onclick="switchView('prep')">Step 2: SDEW schedule →</button></td></tr></tbody>`;
+        return;
+    }
     try { PC.rep = await api(`/api/production/schedules/${id}/procure?${pcParams()}`); } catch (e) { $('pc-table').innerHTML = ''; return showToast(esc(e.message), 'danger', 7000); }
     const d = PC.rep, s = d.summary;
     if ($('pc-allow').value === '') $('pc-allow').value = d.allowance_pct;
     const bought = d.child_parts.filter(c => c.short > 0 && c.bought_out).length;
-    $('pc-stats').innerHTML = [['Main parts to make', r0(s.to_make)], ['Child parts still required', s.short, s.short > 0], ['… bought out (to order)', bought, bought > 0],
-        ['… made (from our raw material)', s.short - bought], ['Raw material sizes', d.raw_material.length],
+    $('pc-stats').innerHTML = [['Main parts to make', r0(s.to_make)], ['Child parts short', s.short, s.short > 0], ['… to order from suppliers', bought, bought > 0],
+        ['… to make from our raw material', s.short - bought], ['Raw material sizes', d.raw_material.length],
         ...Object.entries(d.to_buy_kg_by_type).filter(([, v]) => v).map(([t, v]) => [`${t} to buy (kg)`, r0(v)]),
-        ['Needs input', d.needs_input.length + d.not_in_bom.length, (d.needs_input.length + d.not_in_bom.length) > 0]]
+        ['Missing data (see the last tab)', d.needs_input.length + d.not_in_bom.length, (d.needs_input.length + d.not_in_bom.length) > 0]]
         .map(([l, v, hot]) => `<div class="st-stat ${hot ? 'hot' : ''}"><small>${esc(l)}</small><b>${v}</b></div>`).join('');
     showPcTab(PC.tab);
 }
@@ -594,8 +742,8 @@ async function loadProcure() {
 function showPcTab(t) {
     PC.tab = t;
     const d = PC.rep;
-    const tabs = [['short', 'Still required', d.child_parts.filter(c => c.short > 0).length], ['bought', 'Bought out to order', d.child_parts.filter(c => c.short > 0 && c.bought_out).length],
-        ['rm', 'Raw material to buy', d.raw_material.length], ['mains', 'Main parts', d.mains.length], ['needs', 'Needs input', d.needs_input.length + d.not_in_bom.length]];
+    const tabs = [['short', 'Child parts short', d.child_parts.filter(c => c.short > 0).length], ['bought', 'To order from suppliers', d.child_parts.filter(c => c.short > 0 && c.bought_out).length],
+        ['rm', 'Raw material to buy', d.raw_material.length], ['mains', 'Main parts', d.mains.length], ['needs', 'Missing data', d.needs_input.length + d.not_in_bom.length]];
     $('pc-tabs').innerHTML = tabs.map(([k, l, n]) => `<button class="st-chip ${k === t ? 'on' : ''}" onclick="showPcTab('${k}')">${l} (${n})</button>`).join('');
     const childRows = list => '<thead><tr><th>Child part</th><th>Name</th><th>How we get it</th><th class="num">Needed</th><th class="num">In stores</th><th class="num">Still required</th><th>Used in</th><th>Made from / supplier</th></tr></thead><tbody>'
         + (list.map(c => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.name || '')}</td><td>${c.bought_out ? '<span class="st-k out">Bought out</span>' : 'Made'}</td>
@@ -630,6 +778,10 @@ function downloadProcure() {
 // ---------------------------------------------------------------- start
 (async () => {
     $('tf-date').value = today();
+    loadWork();
     try { await loadMeta(); } catch (e) { showToast(esc(e.message), 'danger'); }
-    loadList();
+    await loadSteps();
+    const h = location.hash.replace('#', '');
+    const next = WK.next === 'floor' ? 'procure' : (WK.next || 'prep');
+    switchView(VIEWS.includes(h) ? h : next);
 })();

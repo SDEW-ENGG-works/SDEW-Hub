@@ -28,42 +28,42 @@
                 <span class="brand-subtitle">Production</span>
             </div>
             <nav class="nav-links">
-                <button class="nav-btn active" id="nav-prep-btn" onclick="switchView('prep')">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                    Schedule preparation
-                </button>
-                <button class="nav-btn" id="nav-floor-btn" onclick="switchView('floor')">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h20"/><path d="M4 20V10l5 3V10l5 3V6l6 4v10"/></svg>
-                    Shop floor
-                </button>
-                <button class="nav-btn" id="nav-tafe-btn" onclick="switchView('tafe')">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                    TAFE revisions
-                </button>
-                <button class="nav-btn" id="nav-supply-btn" onclick="switchView('supply')">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="20"/><rect x="5" y="10" width="3" height="8"/><rect x="10.5" y="6" width="3" height="12"/><rect x="16" y="13" width="3" height="5"/></svg>
-                    Schedule vs supply
-                </button>
-                <button class="nav-btn" id="nav-procure-btn" onclick="switchView('procure')">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg>
-                    Parts to procure
-                </button>
+                <button class="nav-btn" id="nav-tafe-btn" onclick="switchView('tafe')"><span class="pr-step">1</span> TAFE schedule</button>
+                <button class="nav-btn active" id="nav-prep-btn" onclick="switchView('prep')"><span class="pr-step">2</span> SDEW schedule</button>
+                <button class="nav-btn" id="nav-procure-btn" onclick="switchView('procure')"><span class="pr-step">3</span> Parts to buy</button>
+                <button class="nav-btn" id="nav-floor-btn" onclick="switchView('floor')"><span class="pr-step">4</span> Shop floor</button>
+                <button class="nav-btn" id="nav-supply-btn" onclick="switchView('supply')"><span class="pr-step">5</span> Schedule vs supply</button>
             </nav>
         </header>
 
-        <!-- ============ SCHEDULE PREPARATION ============ -->
+        <!-- ============ WORKING ON: plant + month, and the month's steps ============ -->
+        <div class="card pr-wk">
+            <div class="pr-wk-head">
+                <b>Working on</b>
+                <label>Plant <select id="wk-plant" onchange="setWork()"></select></label>
+                <label>Month <select id="wk-month" onchange="setWork()"></select></label>
+                <span class="hint no-margin">Every step below uses this plant and month (remembered on this computer).</span>
+            </div>
+            <div class="pr-steps" id="wk-steps"></div>
+        </div>
+
+        <!-- ============ 2. SDEW SCHEDULE ============ -->
         <section class="view-section active" id="prep-view">
             <div class="section-header">
                 <div>
-                    <h2>Schedule preparation</h2>
-                    <p class="section-desc">SDEW's own schedule for a month. Start it from a TAFE revision, from another SDEW schedule, or blank; add pending parts, your forecast and other customers' parts. Release it to Stores; a change after that makes a new version.</p>
+                    <h2>Step 2 · SDEW schedule</h2>
+                    <p class="section-desc">SDEW's own plan for the month. Start it from TAFE's latest schedule, then add pending orders, your forecast and other customers' parts.
+                        When it is final, press <b>Release to Stores</b>; step 3 then shows the parts to buy. A released schedule is not changed: to change it, press <b>Make changes</b> (it makes a new version).</p>
                 </div>
-                <button class="btn btn-primary" onclick="openNew()">New schedule</button>
             </div>
+            <div class="card pr-next" id="pp-next"></div>
             <div class="card" id="list-card">
                 <div class="st-filters">
-                    <label>Plant <select id="list-plant" class="pl-sel" data-all="1" onchange="loadList()"></select></label>
-                    <label>Month <select id="list-month" onchange="loadList()"></select></label>
+                    <h3 class="card-title no-margin" id="list-title">Versions</h3>
+                    <span class="st-grow"></span>
+                    <label><input type="checkbox" id="list-all" onchange="syncWork();loadList()"> Show every plant and month</label>
+                    <select id="list-plant" class="pl-sel" data-all="1" onchange="loadList()" hidden></select>
+                    <select id="list-month" onchange="loadList()" hidden></select>
                 </div>
                 <div class="table-wrapper"><table class="data-table compact" id="list-table"></table></div>
             </div>
@@ -72,16 +72,17 @@
                 <div class="card">
                     <div class="st-filters">
                         <b id="ed-title" class="pr-title"></b><span id="ed-status"></span>
-                        <span class="hint no-margin" id="ed-based"></span>
                         <span class="st-grow"></span>
                         <button class="btn btn-outline" onclick="closeEditor()">Close</button>
                         <button class="btn btn-outline" id="ed-xlsx" onclick="downloadSched()">Download Excel</button>
                         <button class="btn btn-outline pr-draft" onclick="deleteDraft()">Delete draft</button>
-                        <button class="btn btn-outline pr-rel" onclick="newVersion()">New version</button>
-                        <button class="btn btn-outline pr-rel" onclick="gotoProcure()">Parts to procure</button>
-                        <button class="btn btn-primary pr-draft" id="ed-save" onclick="saveSched()">Save</button>
+                        <button class="btn btn-outline pr-rel" onclick="newVersion()" title="Makes a draft copy of this schedule (the next version) to change">Make changes (new version)</button>
+                        <button class="btn btn-primary pr-rel" onclick="gotoProcure()">Step 3: parts to buy →</button>
+                        <button class="btn btn-outline pr-draft" id="ed-save" onclick="saveSched()">Save</button>
                         <button class="btn btn-primary pr-draft pr-release" onclick="releaseSched()">Release to Stores</button>
                     </div>
+                    <p class="pr-help" id="ed-help"></p>
+                    <p class="hint no-margin" id="ed-based"></p>
                     <div class="st-stats" id="ed-stats"></div>
                     <div class="form-group pr-draft-note"><label>Note</label><input type="text" id="ed-note" placeholder="e.g. includes Nov backlog; forecast for new model" oninput="dirty()"></div>
                 </div>
@@ -96,7 +97,8 @@
                     <div class="table-wrapper"><table class="data-table compact pr-grid" id="ed-table"></table></div>
                 </div>
                 <div class="card" id="tafe-only-card" style="display:none">
-                    <h3 class="card-title">In TAFE's latest revision, not in this schedule</h3>
+                    <h3 class="card-title">TAFE asked for these, but they are not in this schedule</h3>
+                    <p class="hint">Press Add to bring a part in with TAFE's quantity.</p>
                     <div class="table-wrapper"><table class="data-table compact" id="tafe-only"></table></div>
                 </div>
             </div>
@@ -106,15 +108,17 @@
         <section class="view-section" id="floor-view">
             <div class="section-header">
                 <div>
-                    <h2>Shop floor</h2>
-                    <p class="section-desc">The Intercom: assign main parts to production for a day from their child-part counts, then tick them through Production, Painting and Dispatch. Made-for-stock assemblies wait on the Stock board until pushed to production.</p>
+                    <h2>Step 4 · Shop floor</h2>
+                    <p class="section-desc">Day by day: pick a date, give main parts to production, then tick them off as they pass Production, Painting and Dispatch.
+                        Assemblies made for stock wait on the Stock board until you push them to production.</p>
                 </div>
             </div>
             <div class="st-filters">
                 <div class="st-chips no-margin" id="fl-tabs"></div>
                 <span class="st-grow"></span>
-                <label>Plant <select id="fl-plant" class="pl-sel" onchange="flReload()"></select></label>
+                <select id="fl-plant" class="pl-sel" onchange="flReload()" hidden></select>
             </div>
+            <p class="pr-help" id="fl-help"></p>
 
             <div id="fl-assign" class="fl-pane">
                 <div class="fl-grid">
@@ -165,40 +169,50 @@
             </div>
         </section>
 
-        <!-- ============ TAFE REVISIONS ============ -->
+        <!-- ============ 1. TAFE SCHEDULE ============ -->
         <section class="view-section" id="tafe-view">
             <div class="section-header">
                 <div>
-                    <h2>TAFE revisions</h2>
-                    <p class="section-desc">Keep every revision of TAFE's schedule as it comes (3 to 6 a month). Each is numbered R1, R2 … for its month; see what changed from the one before.</p>
+                    <h2>Step 1 · TAFE schedule</h2>
+                    <p class="section-desc">Each time TAFE mails its schedule (3 to 6 times a month), upload the Excel here. Every upload is kept as a revision of the month: R1, R2, R3 …,
+                        and the hub shows what changed from the one before. Step 2 starts from the latest revision.</p>
                 </div>
             </div>
             <div class="card">
-                <h3 class="card-title">Add a revision</h3>
+                <h3 class="card-title" id="tf-title">Upload TAFE's schedule</h3>
                 <div class="st-filters">
-                    <input type="file" id="tf-file" accept=".xlsx,.xlsm" onchange="TF.check=null;$('tf-check').innerHTML='';$('tf-save').disabled=true;$('tf-sheets-save').disabled=true">
-                    <label>Plant <select id="tf-plant" class="pl-sel"></select></label>
+                    <input type="file" id="tf-file" accept=".xlsx,.xlsm" onchange="TF.check=null;$('tf-check').innerHTML='';$('tf-save').disabled=true;$('tf-sheets-save').disabled=true;$('tf-sheet').style.display='none';$('tf-sheet').innerHTML=''">
                     <label>Received on <input type="date" id="tf-date"></label>
-                    <label>For month <select id="tf-month"><option value="">Firm month of the file</option></select></label>
-                    <select id="tf-sheet" style="display:none"></select>
-                    <input type="text" id="tf-label" placeholder="Label (e.g. mail of 12 Dec)">
-                    <button class="btn btn-outline" onclick="uploadTafe(false)">Check</button>
-                    <button class="btn btn-primary" id="tf-save" disabled onclick="uploadTafe(true)">Keep revision</button>
+                    <input type="text" id="tf-label" placeholder="Note, if you like (e.g. mail of 12 Dec)" style="min-width:220px">
+                    <button class="btn btn-outline" onclick="uploadTafe(false)">Check the file</button>
+                    <button class="btn btn-primary" id="tf-save" disabled onclick="uploadTafe(true)">Keep it</button>
                 </div>
-                <div class="st-filters">
-                    <span class="hint no-margin">Old schedules with one sheet per month (e.g. DBR24_SCHEDULE.xlsx, JAN 24 … DEC 24)? Each sheet's firm month is kept as that month's revision.</span>
-                    <button class="btn btn-outline btn-sm" onclick="importSheets(false)">Check all sheets</button>
-                    <button class="btn btn-primary btn-sm" id="tf-sheets-save" disabled onclick="importSheets(true)">Keep all months</button>
-                </div>
+                <p class="hint no-margin">Press <b>Check the file</b> first: it shows the parts and what changed. Nothing is kept until you press <b>Keep it</b>.</p>
+                <select id="tf-plant" class="pl-sel" hidden></select>
+                <details class="pr-more">
+                    <summary>More options</summary>
+                    <div class="st-filters">
+                        <label>The file is for another month <select id="tf-month"><option value="">No, the month chosen at the top</option></select></label>
+                        <label id="tf-sheet-wrap">Sheet <select id="tf-sheet" style="display:none"></select></label>
+                    </div>
+                    <div class="pr-more-box">
+                        <b>Upload many months at once</b> (old schedules, one sheet per month, e.g. DBR24_SCHEDULE.xlsx)
+                        <p class="hint">One file per plant (the plant chosen at the top). One sheet per month; in each sheet a <b>Part no</b> column, a description column if you like,
+                            and one quantity column headed with the month alone: <b>Dec'26</b> (not "Dec'26 DBR"). Each sheet becomes that month's revision; a month whose quantities did not change is skipped.</p>
+                        <button class="btn btn-outline btn-sm" onclick="importSheets(false)">Check all sheets</button>
+                        <button class="btn btn-primary btn-sm" id="tf-sheets-save" disabled onclick="importSheets(true)">Keep all months</button>
+                    </div>
+                </details>
                 <div id="tf-check"></div>
             </div>
             <div class="card">
                 <div class="st-filters">
-                    <h3 class="card-title no-margin">Revisions</h3>
-                    <label>Plant <select id="tf-list-plant" class="pl-sel" onchange="loadTafe()"></select></label>
-                    <label>Month <select id="tf-list-month" onchange="loadTafe()"></select></label>
+                    <h3 class="card-title no-margin" id="tf-list-title">Revisions kept</h3>
                     <span class="st-grow"></span>
-                    <button class="btn btn-outline btn-sm" onclick="loadCompare()">Compare the month's revisions</button>
+                    <label><input type="checkbox" id="tf-all" onchange="syncWork();loadTafe()"> Show every month</label>
+                    <select id="tf-list-plant" class="pl-sel" onchange="loadTafe()" hidden></select>
+                    <select id="tf-list-month" onchange="loadTafe()" hidden></select>
+                    <button class="btn btn-outline btn-sm" onclick="loadCompare()">See all revisions side by side</button>
                 </div>
                 <div class="table-wrapper"><table class="data-table compact" id="tf-table"></table></div>
             </div>
@@ -209,26 +223,33 @@
             </div>
         </section>
 
-        <!-- ============ SCHEDULE VS SUPPLY ============ -->
+        <!-- ============ 5. SCHEDULE VS SUPPLY ============ -->
         <section class="view-section" id="supply-view">
             <div class="section-header">
                 <div>
-                    <h2>Schedule vs supply</h2>
-                    <p class="section-desc">TAFE's schedule for each month against the DRs TAFE raised (Pending DRs app) and what SDEW invoiced (Tally invoices pulled by GRIN &amp; Payments). Schedules are the TAFE revisions kept in this app.</p>
+                    <h2>Step 5 · Schedule vs supply</h2>
+                    <p class="section-desc">Month by month for the plant: what TAFE <b>scheduled</b> (blue), the <b>DRs</b> TAFE raised (orange) and what SDEW <b>supplied</b>, i.e. invoiced (green).
+                        Click a month to see its parts; press Graph on a part to see that part alone.</p>
                 </div>
             </div>
             <div class="card">
                 <div class="st-filters">
-                    <label>Plant <select id="sv-plant" class="pl-sel" onchange="loadSupply(true)"></select></label>
                     <label>From <input type="month" id="sv-from" onchange="debounced(loadSupply, 600)"></label>
                     <label>To <input type="month" id="sv-to" onchange="debounced(loadSupply, 600)"></label>
-                    <span class="sv-presets"><button class="st-chip" onclick="svPreset(6)">6 months</button><button class="st-chip" onclick="svPreset(12)">12 months</button><button class="st-chip" onclick="svPreset('fy')">This FY</button><button class="st-chip" onclick="svPreset('sched')">All schedules</button></span>
+                    <span class="sv-presets"><button class="st-chip" onclick="svPreset(6)">Last 6 months</button><button class="st-chip" onclick="svPreset(12)">Last 12 months</button><button class="st-chip" onclick="svPreset('fy')">This financial year</button><button class="st-chip" onclick="svPreset('sched')">Every month with a schedule</button></span>
                     <label>Part <input type="text" id="sv-part" list="dl-parts" placeholder="All parts" style="width:150px" onchange="loadSupply()"></label>
-                    <label>Schedule <select id="sv-which" onchange="loadSupply()"><option value="latest">Latest revision</option><option value="first">First revision</option></select></label>
                     <span class="st-grow"></span>
                     <button class="btn btn-primary" id="sv-xlsx" onclick="downloadSupply()">Download Excel</button>
                 </div>
-                <div class="hint no-margin" id="sv-sources"></div>
+                <select id="sv-plant" class="pl-sel" onchange="loadSupply(true)" hidden></select>
+                <details class="pr-more">
+                    <summary>More options, and where the numbers come from</summary>
+                    <div class="st-filters">
+                        <label>TAFE changes its schedule during the month. Use
+                            <select id="sv-which" onchange="loadSupply()"><option value="latest">its last revision of each month (what TAFE finally asked)</option><option value="first">its first revision of each month (what TAFE first asked)</option></select></label>
+                    </div>
+                    <div class="hint no-margin" id="sv-sources"></div>
+                </details>
             </div>
             <div class="st-stats" id="sv-stats"></div>
             <div class="card sv-card">
@@ -242,21 +263,25 @@
             </div>
         </section>
 
-        <!-- ============ PARTS TO PROCURE ============ -->
+        <!-- ============ 3. PARTS TO BUY ============ -->
         <section class="view-section" id="procure-view">
             <div class="section-header">
                 <div>
-                    <h2>Parts to procure</h2>
-                    <p class="section-desc">For a released SDEW schedule, Stores checks every child part against the BOM and the stock: what is still required, bought out or made, and the raw material to buy. The same report is in the Stores app.</p>
+                    <h2>Step 3 · Parts to buy</h2>
+                    <p class="section-desc">For the released SDEW schedule, Stores checks every child part against the BOM and the stock: which child parts are still short,
+                        which of them are bought out (to order from suppliers), and the raw material to buy for the ones SDEW makes. The same report is in the Stores app.</p>
                 </div>
             </div>
             <div class="card">
                 <div class="st-filters">
-                    <label>Schedule <select id="pc-sched" onchange="loadProcure()"></select></label>
-                    <label>Cutting allowance % <input type="number" id="pc-allow" min="0" max="50" step="0.5" style="width:5rem" onchange="loadProcure()"></label>
+                    <label>Released schedule <select id="pc-sched" onchange="loadProcure()"></select></label>
                     <span class="st-grow"></span>
                     <button class="btn btn-primary" id="pc-xlsx" onclick="downloadProcure()">Download Excel</button>
                 </div>
+                <details class="pr-more">
+                    <summary>More options</summary>
+                    <div class="st-filters"><label>Cutting allowance % (extra raw material for cutting loss) <input type="number" id="pc-allow" min="0" max="50" step="0.5" style="width:5rem" onchange="loadProcure()"></label></div>
+                </details>
                 <div class="st-stats" id="pc-stats"></div>
             </div>
             <div class="st-chips" id="pc-tabs"></div>
@@ -267,17 +292,17 @@
     <!-- new schedule -->
     <div class="modal-backdrop" id="new-modal">
         <div class="modal-card">
-            <div class="modal-header"><h3>New SDEW schedule</h3><button class="close-btn" onclick="closeModal('new-modal')">&times;</button></div>
+            <div class="modal-header"><h3>Start the SDEW schedule another way</h3><button class="close-btn" onclick="closeModal('new-modal')">&times;</button></div>
             <div class="form-grid-2">
                 <div class="form-group"><label>Plant</label><select id="nw-plant" class="pl-sel" onchange="fillStarts()"></select></div>
                 <div class="form-group"><label>Month</label><input type="month" id="nw-month" onchange="fillStarts()"></div>
             </div>
             <div class="form-group"><label>Start from</label>
-                <label class="pr-radio"><input type="radio" name="nw-start" value="tafe" checked onchange="fillStarts()"> A TAFE revision</label>
+                <label class="pr-radio"><input type="radio" name="nw-start" value="tafe" checked onchange="fillStarts()"> From one of TAFE's revisions (not the latest)</label>
                 <select id="nw-rev"></select>
-                <label class="pr-radio"><input type="radio" name="nw-start" value="copy" onchange="fillStarts()"> Another SDEW schedule (copy its lines)</label>
+                <label class="pr-radio"><input type="radio" name="nw-start" value="copy" onchange="fillStarts()"> Copy another SDEW schedule (e.g. last month's)</label>
                 <select id="nw-from"></select>
-                <label class="pr-radio"><input type="radio" name="nw-start" value="blank" onchange="fillStarts()"> Blank</label>
+                <label class="pr-radio"><input type="radio" name="nw-start" value="blank" onchange="fillStarts()"> Blank (type or paste the lines)</label>
             </div>
             <div class="form-group"><label>Note</label><input type="text" id="nw-note"></div>
             <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('new-modal')">Cancel</button><button class="btn btn-primary" onclick="createSched()">Create draft</button></div>

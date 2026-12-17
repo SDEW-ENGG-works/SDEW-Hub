@@ -194,7 +194,7 @@ def compare(plant=None, m1=None, m2=None, part=None, which="latest"):
     no_sched = [r["label"] for r in rows if r["schedule"] is None]
     if no_sched:
         which_m = ", ".join(no_sched) if len(no_sched) <= 4 else f"{len(no_sched)} months ({no_sched[0]} … {no_sched[-1]})"
-        notes.append(f"No TAFE schedule kept for {plant} in {which_m}: add it in TAFE revisions (one sheet per month is fine).")
+        notes.append(f"No TAFE schedule kept for {plant} in {which_m}: upload it in step 1, TAFE schedule (one file with a sheet per month is fine, under More options).")
     t, d = src["tally"], src["drs"]
     if t["first"] and m1 < t["first"][:7]:
         notes.append(f"Tally invoices in the hub start {t['first']}: supply before that shows 0.")

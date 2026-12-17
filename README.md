@@ -208,3 +208,7 @@ Code: `backend/hub/stores/seeds.py`.
   stay and are marked when Tally no longer has them or has another quantity (change the entry in Register).
 - Quantity: Tally's billed unit (Nos, Kgs or Mtrs); with an alternate unit ("10 Nos = 52 Kgs") the first one.
 Code: `backend/hub/stores/tally.py`, `frontend/stores/js/tally.js`.
+
+## Production page made simpler (17-Dec-2026)
+
+The Production page now follows the month's order of work as numbered steps: **1 TAFE schedule → 2 SDEW schedule → 3 Parts to buy → 4 Shop floor → 5 Schedule vs supply**. A **Working on** bar at the top picks the plant and month once for every step (remembered on that computer) and shows each step as done (✓) or *next*. Each step has a one-line explanation, and the SDEW schedule step has a "what to do next" box (open the draft, start from TAFE's latest revision, or bring a released schedule up to date when TAFE sent a newer revision). Rare choices are under **More options**: a different firm month, picking a sheet, uploading many months at once, the allowance, and the supply sources. Nothing was removed; the data and the APIs are unchanged.

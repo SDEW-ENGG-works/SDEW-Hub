@@ -7,15 +7,26 @@ const flPlant = () => $('fl-plant').value || 'DBR';
 const t12 = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); if (isNaN(h)) return t; return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
 async function openFloor() {
-    if (!FL.day) { FL.day = today(); FL.calMonth = today().slice(0, 7); }
+    if (!FL.day) { FL.calMonth = WK.month; FL.day = WK.month === today().slice(0, 7) ? today() : WK.month + '-01'; }
     if (!FL.parts.length) await loadFlParts();
     flTab(FL.tab);
 }
 
 function flReload() { FL.plan = null; flTab(FL.tab); }
 
+const FL_HELP = {
+    assign: 'Pick the day on the calendar, then press Assign on a main part: type how many child parts you have, and the hub works out the assemblies. The list shows the month\'s schedule, what is given already and the balance.',
+    production: 'Work given to production. Press Production done on a task (or tick a single child part) when it is made. Tasks past their due date are listed first, under Pending.',
+    painting: 'Work waiting for painting. Press Painting done when it is painted; Undo sends it back a step.',
+    dispatch: 'Work ready to dispatch. Press Dispatched when it leaves.',
+    stock: 'Assemblies made for stock. Press Push to production when you want to build them into an order.',
+    done: 'Everything dispatched. Undo dispatch if it was pressed by mistake.',
+    parts: 'Each main part\'s flow: Normal = Production → Painting → Dispatch; Blue = Production → Dispatch; Yellow = Painting → Dispatch. Change a flow or a name here.',
+};
+
 function flTab(t) {
     FL.tab = t;
+    if ($('fl-help')) $('fl-help').textContent = FL_HELP[t] || '';
     $('fl-tabs').innerHTML = FL_TABS.map(([k, l]) => `<button class="st-chip ${k === t ? 'on' : ''}" onclick="flTab('${k}')">${l}</button>`).join('');
     $('fl-assign').style.display = t === 'assign' ? '' : 'none';
     $('fl-parts').style.display = t === 'parts' ? '' : 'none';
