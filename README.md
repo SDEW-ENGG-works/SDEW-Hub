@@ -212,3 +212,8 @@ Code: `backend/hub/stores/tally.py`, `frontend/stores/js/tally.js`.
 ## Production page made simpler (17-Dec-2026)
 
 The Production page now follows the month's order of work as numbered steps: **1 TAFE schedule → 2 SDEW schedule → 3 Parts to buy → 4 Shop floor → 5 Schedule vs supply**. A **Working on** bar at the top picks the plant and month once for every step (remembered on that computer) and shows each step as done (✓) or *next*. Each step has a one-line explanation, and the SDEW schedule step has a "what to do next" box (open the draft, start from TAFE's latest revision, or bring a released schedule up to date when TAFE sent a newer revision). Rare choices are under **More options**: a different firm month, picking a sheet, uploading many months at once, the allowance, and the supply sources. Nothing was removed; the data and the APIs are unchanged.
+
+## Faster on the cloud database; no more hanging page (17-Dec-2026)
+
+- Several reads that do not depend on each other now go to Turso in one round trip (`db.read_many`). "Start from TAFE's R1" opens the editor in about a quarter of the time; Save, Release, the Stores stock list and the Stores entry screen are 2–7 times quicker. The editor opens as soon as the draft is made; the lists refresh behind it.
+- The PC's local copy of Turso (`HUB_LOCAL_REPLICA=1`) is now opened and synced in the background. Before, a slow or stuck sync held a lock every request needs, so the whole hub waited and even a page refresh kept loading. Now, while a sync runs, reads simply go to Turso.

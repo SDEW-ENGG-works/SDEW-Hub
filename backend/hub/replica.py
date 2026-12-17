@@ -21,10 +21,15 @@ from .turso import Row
 LIVE = re.compile(r"\b(pc_jobs|pc_shots|sessions|logins)\b", re.I)
 READ = re.compile(r"^\s*(SELECT|WITH)\b", re.I)
 QUIET_AFTER_WRITE = 3.0        # seconds: while writes are coming, read from Turso; sync once they stop
+WAIT_FOR_COPY = 0.2            # seconds a read waits for the local copy before asking Turso instead
 
-_lock = threading.RLock()
-_rep = None                    # the one shared libsql connection (guarded by _lock)
-_state = dict(synced=0.0, wrote=0.0, dirty=False, failed=0.0, error="")
+# 17 Dec 2026: the copy is opened and synced in a background thread. Before, the sync ran inside the lock
+# every request takes (writes and login checks too) and has no time limit: one slow or stuck sync made every
+# page wait - a refresh kept loading. Now nothing waits for a sync; while one runs, reads go to Turso.
+_lock = threading.RLock()      # the one shared libsql connection: held while reading it or syncing it
+_rep = None                    # that connection, once opened
+_state = dict(synced=0.0, wrote=0.0, dirty=False, failed=0.0, error="", syncing=False, opening=False)
+_cred = {}
 
 
 def enabled():
@@ -41,28 +46,64 @@ def _sync_every():
         return 20.0
 
 
-def _open(url, token):
-    global _rep
-    if _rep is not None:
-        return _rep
+def _background(name, fn):
+    threading.Thread(target=fn, name=name, daemon=True).start()
+
+
+def _open_later():
+    """Open the local copy (first sync included) in the background; until then reads go to Turso."""
+    if _rep is not None or _state["opening"] or not _cred:
+        return
     if time.time() - _state["failed"] < 300:   # failed recently: do not retry on every request
-        return None
-    try:
-        import libsql
-        path = os.path.join(config.DATA_DIR, "turso_replica.db")
-        con = libsql.connect(path, sync_url=url.strip(), auth_token=token.strip())
-        con.sync()
-        _rep = con
-        _state.update(synced=time.time(), dirty=False, error="")
-        print("Local Turso copy ready:", path)
-    except Exception as e:  # noqa: BLE001
-        _state.update(failed=time.time(), error=str(e))
-        print("Local Turso copy not used (reading Turso directly):", e)
-    return _rep
+        return
+    _state["opening"] = True
+
+    def run():
+        global _rep
+        try:
+            import libsql
+            path = os.path.join(config.DATA_DIR, "turso_replica.db")
+            con = libsql.connect(path, sync_url=_cred["url"].strip(), auth_token=_cred["token"].strip())
+            started = time.time()
+            con.sync()
+            with _lock:
+                _rep = con
+            _state.update(synced=started, error="")
+            if _state["wrote"] <= started:
+                _state["dirty"] = False
+            print("Local Turso copy ready:", path)
+        except Exception as e:  # noqa: BLE001
+            _state.update(failed=time.time(), error=str(e))
+            print("Local Turso copy not used (reading Turso directly):", e)
+        finally:
+            _state["opening"] = False
+    _background("replica-open", run)
+
+
+def _sync_later():
+    """Bring the copy up to date in the background (one sync at a time)."""
+    if _rep is None or _state["syncing"]:
+        return
+    _state["syncing"] = True
+
+    def run():
+        started = time.time()
+        try:
+            with _lock:
+                _rep.sync()
+            _state.update(synced=started)
+            if _state["wrote"] <= started:     # no write of ours came while it synced
+                _state["dirty"] = False
+        except Exception as e:  # noqa: BLE001
+            _state["error"] = f"sync: {e}"
+        finally:
+            _state["syncing"] = False
+    _background("replica-sync", run)
 
 
 def info():
-    return dict(enabled=enabled(), ready=_rep is not None, synced=_state["synced"], error=_state["error"])
+    return dict(enabled=enabled(), ready=_rep is not None, synced=_state["synced"], error=_state["error"],
+                syncing=_state["syncing"])
 
 
 class _Rows:
@@ -83,55 +124,60 @@ class _Rows:
 
 
 class Hybrid:
-    """Turso connection whose reads come from the local copy when it is safe to."""
+    """Turso connection whose reads come from the local copy when it is safe to. Never waits for a sync."""
 
-    def __init__(self, remote, rep):
-        self.remote, self.rep = remote, rep
+    def __init__(self, remote, rep=None):
+        self.remote = remote
 
-    def _local_ok(self, sql):
-        if not READ.match(sql) or LIVE.search(sql) or getattr(self.remote, "_queue", None):
+    @staticmethod
+    def _local_ok(sql):
+        """True when this read may come from the copy now. Starts a sync when one is due (in the background)."""
+        if not READ.match(sql) or LIVE.search(sql):
+            return False
+        if _rep is None:
+            _open_later()
             return False
         now = time.time()
-        if _state["dirty"] and now - _state["wrote"] < QUIET_AFTER_WRITE:
+        if _state["dirty"]:                    # our own write is not in the copy yet: Turso has it
+            if now - _state["wrote"] >= QUIET_AFTER_WRITE:
+                _sync_later()
             return False
-        if _state["dirty"] or now - _state["synced"] > _sync_every():
-            try:
-                self.rep.sync()
-                _state.update(synced=time.time(), dirty=False)
-            except Exception as e:  # noqa: BLE001
-                _state["error"] = f"sync: {e}"
-                return False
-        return True
+        if now - _state["synced"] > _sync_every():
+            _sync_later()                      # meanwhile the copy is at most a sync older: fine for reading
+        return not _state["syncing"]
+
+    def _local(self, stmts):
+        """[(sql, args)] read from the copy, or None (copy busy or failed: ask Turso)."""
+        if getattr(self.remote, "_queue", None) or not all(self._local_ok(sql) for sql, _ in stmts):
+            return None
+        if not _lock.acquire(timeout=WAIT_FOR_COPY):
+            return None
+        try:
+            out = []
+            for sql, args in stmts:
+                cur = _rep.execute(sql, tuple(args or ()))
+                names = [d[0] for d in (cur.description or [])]
+                out.append([Row(zip(names, r)) for r in cur.fetchall()])
+            return out
+        except Exception:  # noqa: BLE001 - e.g. a table made after the last sync: ask Turso
+            return None
+        finally:
+            _lock.release()
 
     def execute(self, sql, args=()):
-        with _lock:
-            if self._local_ok(sql):
-                try:
-                    cur = self.rep.execute(sql, tuple(args or ()))
-                    names = [d[0] for d in (cur.description or [])]
-                    return _Rows([Row(zip(names, r)) for r in cur.fetchall()])
-                except Exception:  # noqa: BLE001 - e.g. a table made after the last sync: ask Turso
-                    pass
+        got = self._local([(sql, args)])
+        if got is not None:
+            return _Rows(got[0])
         if not READ.match(sql):
             self._wrote()
         return self.remote.execute(sql, args)
 
+    def read_many(self, stmts):
+        got = self._local(stmts)
+        return got if got is not None else self.remote.read_many(stmts)
+
     def _wrote(self):
         _state.update(dirty=True, wrote=time.time())
-
-    def read_many(self, stmts):
-        with _lock:
-            if all(self._local_ok(sql) for sql, _ in stmts):
-                try:
-                    out = []
-                    for sql, args in stmts:
-                        cur = self.rep.execute(sql, tuple(args or ()))
-                        names = [d[0] for d in (cur.description or [])]
-                        out.append([Row(zip(names, r)) for r in cur.fetchall()])
-                    return out
-                except Exception:  # noqa: BLE001 - as execute: ask Turso
-                    pass
-        return self.remote.read_many(stmts)
 
     def executemany(self, sql, seq):
         self._wrote()
@@ -154,9 +200,9 @@ class Hybrid:
 
 
 def wrap(remote, url, token):
-    """The remote connection itself, or a Hybrid when the local copy is on and works."""
+    """The remote connection itself, or a Hybrid when the local copy is on (it opens in the background)."""
     if not enabled():
         return remote
-    with _lock:
-        rep = _open(url, token)
-    return Hybrid(remote, rep) if rep is not None else remote
+    _cred.update(url=url, token=token)
+    _open_later()
+    return Hybrid(remote)
