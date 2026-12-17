@@ -496,8 +496,8 @@ async function loadTafe() {
         + (d.revisions.map(r => `<tr><td>${esc(r.plant)}</td><td><b>${esc(r.month_label)}</b></td><td><b>R${r.rev_no}</b></td><td>${shortDate(r.received_on)}</td><td>${esc(r.label || '')}</td>
             <td class="hint no-margin">${esc(r.file_name || '')}</td><td class="hint no-margin">${esc(r.months.join(', '))}</td><td class="num">${r.parts}</td><td class="num">${r0(r.total)}</td>
             <td class="hint no-margin">${esc(r.created_by || '')} ${when(r.created_at)}</td>
-            <td style="white-space:nowrap"><button class="btn btn-outline btn-sm" onclick="loadCompare('${r.month}', '${esc(r.plant)}')">Compare</button>
-            <button class="btn btn-outline btn-sm" onclick="deleteTafe(${r.id}, '${esc(r.plant)} ${esc(r.month_label)} R${r.rev_no}')">Remove</button></td></tr>`).join('')
+            <td style="white-space:nowrap"><button class="btn btn-outline btn-sm" onclick="loadCompare('${r.month}', ${jsArg(r.plant)})">Compare</button>
+            <button class="btn btn-outline btn-sm" onclick="deleteTafe(${r.id}, ${jsArg(`${r.plant} ${r.month_label} R${r.rev_no}`)})">Remove</button></td></tr>`).join('')
             || `<tr><td colspan="11" class="muted-cell">Nothing uploaded${$('tf-all').checked ? ` for ${esc(WK.plant)}` : ` for ${esc(WK.plant)} ${monLabel(WK.month)}`} yet: upload TAFE's schedule above.</td></tr>`) + '</tbody>';
 }
 
@@ -688,7 +688,7 @@ function renderParts(parts, pct) {
     $('sv-table').innerHTML = '<thead><tr><th>Part no</th><th>Description</th><th class="num">Schedule</th><th class="num">DR raised</th><th class="num">Supplied</th><th class="num">Supplied %</th><th class="num">Schedule − supplied</th><th class="num">Months scheduled</th><th></th></tr></thead><tbody>'
         + (parts.map(p => `<tr><td><b>${esc(p.part)}</b></td><td>${esc(p.descr || '')}</td><td class="num">${r0(p.schedule)}</td><td class="num">${r0(p.dr)}</td>
             <td class="num strong">${r0(p.supplied)}</td><td class="num">${pct(p.supply_pct)}</td><td class="num ${p.gap > 0 ? 'st-red' : ''}">${p.gap === null ? '' : r0(p.gap)}</td><td class="num">${p.months || '<span class="hint no-margin">not scheduled</span>'}</td>
-            <td><button class="btn btn-outline btn-sm" onclick="svPart('${esc(p.part)}')">Graph</button></td></tr>`).join('')
+            <td><button class="btn btn-outline btn-sm" onclick="svPart(${jsArg(p.part)})">Graph</button></td></tr>`).join('')
             || '<tr><td colspan="9" class="muted-cell">No part in the schedule for this period.</td></tr>') + '</tbody>';
 }
 

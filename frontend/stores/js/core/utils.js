@@ -10,6 +10,10 @@ function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// A value as a JS string literal for an inline handler (onclick="f(${jsArg(x)})"): JSON-quoted, then HTML-escaped,
+// so an apostrophe (Dec'26) or a quote in the text cannot break the handler.
+function jsArg(s) { return esc(JSON.stringify(String(s ?? ''))); }
+
 function inr(n, dec = 2) {
     if (n === null || n === undefined || n === '') return '';
     return (parseFloat(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: dec, maximumFractionDigits: dec });

@@ -83,7 +83,7 @@ function renderAssign() {
             <td class="num">${pl && pl.schedule != null ? r0(pl.schedule) : ''}</td><td class="num">${pl ? r0(pl.assigned) : ''}</td><td class="num">${pl ? r0(pl.done) : ''}</td>
             <td class="num strong ${pl && pl.balance > 0 ? 'st-red' : ''}">${pl && pl.balance != null ? r0(pl.balance) : ''}</td>
             <td>${pl && pl.schedule ? `<div class="fl-bar" title="${pct}% assigned"><i style="width:${pct}%"></i></div>` : ''}</td>
-            <td><button class="btn btn-primary btn-sm" onclick="openAssign('${esc(p.key)}')">Assign</button></td></tr>`;
+            <td><button class="btn btn-primary btn-sm" onclick="openAssign(${jsArg(p.key)})">Assign</button></td></tr>`;
         }).join('') || '<tr><td colspan="10" class="muted-cell">No main part found.</td></tr>') + '</tbody>';
 }
 
@@ -196,7 +196,7 @@ function card(t, over) {
     if (st === 'dispatch') { acts.push(`<button class="btn btn-primary btn-sm" onclick="flTick('${t.id}','dispatch')">Dispatched</button>`); acts.push(`<button class="btn btn-outline btn-sm" onclick="flUndo('${t.id}','${t.painting_ticked ? 'painting' : 'production'}')">Undo ${t.painting_ticked ? 'painting' : 'production'}</button>`); }
     if (st === 'stock') { acts.push(`<button class="btn btn-primary btn-sm" onclick="openPush('${t.id}')">Push to production</button>`); }
     if (st === 'done') acts.push(`<button class="btn btn-outline btn-sm" onclick="flUndo('${t.id}','dispatch')">Undo dispatch</button>`);
-    if (st !== 'done') acts.push(`<button class="btn btn-outline btn-sm" onclick="flRemove('${t.id}','${esc(t.part)}')">Remove</button>`);
+    if (st !== 'done') acts.push(`<button class="btn btn-outline btn-sm" onclick="flRemove('${t.id}',${jsArg(t.part)})">Remove</button>`);
     const counts = st === 'stock' ? `<span>Stock <b>${r0(t.stock_remaining)}</b> of ${r0(t.stock_count)}</span>` : `<span>Assemblies <b>${r0(t.production_count)}</b></span>${t.stock_count ? `<span>Stock ${r0(t.stock_remaining)} / ${r0(t.stock_count)}</span>` : ''}`;
     return `<div class="fl-card ${over ? 'over' : ''}"><div class="fl-card-h"><span class="pn">${esc(t.part)}</span><span>${esc(t.name || '')}</span>${badge(t.color)}
         ${due[0] ? `<span class="fl-due ${over ? 'over' : ''}">Due ${shortDate(due[0])}${due[1] ? ' ' + esc(due[1]) : ' (end of day)'}</span>` : ''}${st === 'done' ? `<span class="fl-due">Dispatched ${when(t.dispatch_at)} ${esc(t.dispatch_by || '')}</span>` : ''}</div>
@@ -261,8 +261,8 @@ function renderParts() {
     $('pt-count').textContent = `${rows.length} of ${FL.parts.length} main parts`;
     $('pt-table').innerHTML = '<thead><tr><th>Main part</th><th>Name</th><th>Flow</th><th class="num">Child parts</th><th>From</th></tr></thead><tbody>'
         + rows.slice(0, 600).map(p => `<tr><td><b>${esc(p.part)}</b></td>
-            <td><input type="text" class="fl-name" value="${esc(p.name || '')}" onchange="setPart('${esc(p.key)}',{name:this.value})" style="width:100%;padding:.25rem .4rem;border:1px solid #e2e8f0;border-radius:6px;font:inherit;font-size:.82rem"></td>
-            <td><select onchange="setPart('${esc(p.key)}',{color:this.value})" style="padding:.25rem .4rem;border:1px solid #cbd5e1;border-radius:6px;font:inherit;font-size:.82rem">
+            <td><input type="text" class="fl-name" value="${esc(p.name || '')}" onchange="setPart(${jsArg(p.key)},{name:this.value})" style="width:100%;padding:.25rem .4rem;border:1px solid #e2e8f0;border-radius:6px;font:inherit;font-size:.82rem"></td>
+            <td><select onchange="setPart(${jsArg(p.key)},{color:this.value})" style="padding:.25rem .4rem;border:1px solid #cbd5e1;border-radius:6px;font:inherit;font-size:.82rem">
                 ${['normal', 'blue', 'yellow'].map(x => `<option value="${x}" ${x === p.color ? 'selected' : ''}>${x === 'normal' ? 'Normal' : x === 'blue' ? 'Blue' : 'Yellow'}: ${FLOWS[x]}</option>`).join('')}</select></td>
             <td class="num" title="${esc(p.children.map(k => `${k.part} x${k.qty}`).join(', '))}">${p.children.length || '–'}</td><td class="hint no-margin">${esc(p.source)}</td></tr>`).join('') + '</tbody>';
 }

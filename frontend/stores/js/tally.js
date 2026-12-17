@@ -77,11 +77,11 @@ function drawTally() {
             const id = tlId(r);
             const goes = open(r)
                 ? `<input type="text" list="dl-items" value="${esc(TL.item[id] ?? r.match_item ?? '')}" placeholder="new part: ${esc(r.item)}"
-                    onchange="TL.item['${esc(id)}']=this.value" style="width:100%;min-width:200px;padding:.25rem .4rem;border:1px solid ${r.match_key ? '#cbd5e1' : '#f59e0b'};border-radius:6px;font:inherit;font-size:.82rem">
+                    onchange="TL.item[${jsArg(id)}]=this.value" style="width:100%;min-width:200px;padding:.25rem .4rem;border:1px solid ${r.match_key ? '#cbd5e1' : '#f59e0b'};border-radius:6px;font:inherit;font-size:.82rem">
                    <span class="hint no-margin">${r.match_key ? `matched by ${esc(r.match_how)}` : 'not in the master: becomes a new part unless you pick one'}</span>`
                 : esc(r.match_item || '');
             return `<tr class="${r.cancelled ? 'st-removed' : ''}">
-                <td>${open(r) ? `<input type="checkbox" ${TL.pick.has(id) ? 'checked' : ''} onchange="tlPick('${esc(id)}', this.checked)">` : ''}</td>
+                <td>${open(r) ? `<input type="checkbox" ${TL.pick.has(id) ? 'checked' : ''} onchange="tlPick(${jsArg(id)}, this.checked)">` : ''}</td>
                 <td>${dmy(r.vdate)}</td><td>${esc(r.vtype)} <b>${esc(r.vno)}</b>${r.reference ? `<br><span class="hint no-margin">${esc(r.reference)}</span>` : ''}</td>
                 <td class="st-clip" title="${esc(r.party)}">${esc(r.party)}</td><td>${esc(r.item)}${r.godown ? `<br><span class="hint no-margin">${esc(r.godown)}</span>` : ''}</td>
                 <td class="num">${units(r)}</td><td>${goes}</td><td class="hint no-margin">${tlNotes(r)}</td></tr>`;

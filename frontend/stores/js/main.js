@@ -79,7 +79,7 @@ function moveRow(m, actions) {
     const who = m.kind === 'IN' ? `from ${esc(m.party || '')}` : m.kind === 'OUT' ? `to ${esc(m.party || '')}${m.dept ? ' · ' + esc(m.dept) : ''}` : '';
     return `<tr class="${m.removed ? 'st-removed' : ''}"><td>${dmy(m.mdate)} <span class="hint no-margin">${esc(m.mtime || '')}</span></td>
         <td><span class="st-k ${m.kind.toLowerCase()}">${KIND[m.kind]}</span></td>
-        <td><a href="#" onclick="openItem('${esc(m.item_key)}');return false;"><b>${esc(m.item)}</b></a></td>
+        <td><a href="#" onclick="openItem(${jsArg(m.item_key)});return false;"><b>${esc(m.item)}</b></a></td>
         <td class="num">${m.kind === 'COUNT' ? 'diff ' : ''}${units(m)}</td><td>${who}</td><td>${esc(m.ref || '')}</td><td class="hint no-margin">${esc(m.note || '')}</td>
         <td class="hint no-margin">${esc(m.created_by || '')}</td><td style="white-space:nowrap">${actions ? actions(m) : ''}</td></tr>`;
 }
@@ -103,7 +103,7 @@ async function loadStock() {
     let d;
     try { d = await api('/api/stores/stock?q=' + encodeURIComponent($('stock-q').value.trim())); } catch (e) { return showToast(e.message, 'danger'); }
     $('stock-table').innerHTML = `<thead><tr><th>Part</th><th>Name</th><th class="num">Nos</th><th class="num">Kgs</th><th class="num">Mtrs</th><th>Last came in</th><th>Last given out</th><th></th></tr></thead><tbody>`
-        + (d.items.map(r => `<tr class="clickable ${r.nos < 0 || r.kgs < 0 || r.mtrs < 0 ? 'st-neg' : ''}" onclick="openItem('${esc(r.key)}')"><td><b>${esc(r.item)}</b></td><td>${esc(r.name || '')}</td>
+        + (d.items.map(r => `<tr class="clickable ${r.nos < 0 || r.kgs < 0 || r.mtrs < 0 ? 'st-neg' : ''}" onclick="openItem(${jsArg(r.key)})"><td><b>${esc(r.item)}</b></td><td>${esc(r.name || '')}</td>
             <td class="num strong">${n0(r.nos)}</td><td class="num">${r.kgs ? n0(r.kgs) : ''}</td><td class="num">${r.mtrs ? n0(r.mtrs) : ''}</td>
             <td>${dmy(r.last_in)}</td><td>${dmy(r.last_out)}</td>
             <td><button class="btn btn-outline btn-sm" onclick="event.stopPropagation();openCount(${esc(JSON.stringify(r.item))})">Count</button></td></tr>`).join('')
@@ -160,7 +160,7 @@ async function loadMaster() {
     $('ms-table').innerHTML = `<thead><tr><th>Part no / item</th><th>Name</th><th>Kind</th><th class="num">In stores now</th><th class="num">Opening</th>
         <th class="num">Came in</th><th class="num">Given out</th><th>Last in / out</th><th>Raw material</th><th class="num">Cut mm</th><th class="num">Kg/pc</th>
         <th>Used in</th><th>Supplier</th><th></th></tr></thead><tbody>`
-        + (show.map(it => `<tr class="${it.low ? 'st-neg' : ''}"><td><a href="#" onclick="openItem('${esc(it.item_key)}');return false;"><b>${esc(it.part_no || it.item_key)}</b></a></td>
+        + (show.map(it => `<tr class="${it.low ? 'st-neg' : ''}"><td><a href="#" onclick="openItem(${jsArg(it.item_key)});return false;"><b>${esc(it.part_no || it.item_key)}</b></a></td>
             <td>${esc(it.name || '')}${it.other_names ? `<div class="hint no-margin">${esc(it.other_names)}</div>` : ''}</td>
             <td><span class="st-k ${it.kind === 'BOUGHT' ? 'out' : it.kind === 'RAW' ? 'open' : it.kind === 'NEW' ? 'count' : 'in'}">${esc(it.kind_name)}</span></td>
             <td class="num strong">${esc(units(it.stock))}${it.low ? ' <span class="st-red">low</span>' : ''}</td>
@@ -169,7 +169,7 @@ async function loadMaster() {
             <td class="hint no-margin st-clip" title="${esc(it.raw_material || '')}">${esc(it.raw_material || '')}</td><td class="num">${it.cut_mm ?? ''}</td><td class="num">${it.kg_pp ?? ''}</td>
             <td class="hint no-margin st-clip" title="${esc(it.used_in || '')}">${esc(it.used_in || '')}</td>
             <td class="hint no-margin st-clip" title="${esc(it.supplier || '')}">${esc(it.supplier || '')}</td>
-            <td><button class="btn btn-outline btn-sm" onclick="openMasterEdit('${esc(it.item_key)}')">Change</button></td></tr>`).join('')
+            <td><button class="btn btn-outline btn-sm" onclick="openMasterEdit(${jsArg(it.item_key)})">Change</button></td></tr>`).join('')
             || '<tr><td colspan="14" class="muted-cell">Nothing here.</td></tr>') + '</tbody>';
     $('ms-foot').textContent = `${d.count} item${d.count === 1 ? '' : 's'}${d.count > 1000 ? ' (first 1000 shown; search or Download Excel for all)' : ''}`;
 }
