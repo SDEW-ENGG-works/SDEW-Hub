@@ -203,10 +203,12 @@ def voucher_xml(d, action="Create", t=None):
 {order}{_udfs(d)}{party_led}{items}</VOUCHER>"""
 
 
-def _envelope(body):
+def _envelope(body, report="Vouchers"):
+    """Vouchers go in through Tally's "Vouchers" import report (as DR -> Invoice does); stock items through
+    "All Masters". Sending a voucher through "All Masters" fails with "Report 'All Masters' could not be setup"."""
     comp = f"<SVCURRENTCOMPANY>{_x(_company())}</SVCURRENTCOMPANY>" if _company() else ""
     return (f"<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC>"
-            f"<REPORTNAME>All Masters</REPORTNAME><STATICVARIABLES>{comp}</STATICVARIABLES></REQUESTDESC><REQUESTDATA>"
+            f"<REPORTNAME>{report}</REPORTNAME><STATICVARIABLES>{comp}</STATICVARIABLES></REQUESTDESC><REQUESTDATA>"
             f'<TALLYMESSAGE xmlns:UDF="TallyUDF">\n{body}\n</TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>')
 
 
@@ -249,7 +251,7 @@ def items_xml(dc_id, names):
                      f"</NAME.LIST><BASEUNITS>{_x(u)}</BASEUNITS></STOCKITEM>\n")
     if not body:
         raise ValueError("None of these items is on the DC")
-    return dict(xml=_envelope(body))
+    return dict(xml=_envelope(body, "All Masters"))
 
 
 def missing_items(msg):
