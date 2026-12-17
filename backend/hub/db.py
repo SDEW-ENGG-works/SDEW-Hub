@@ -440,6 +440,14 @@ class Tracked:
     def executescript(self, script):
         return self.con.executescript(script)
 
+    def read_many(self, stmts):
+        """Several independent SELECTs -> a list of row lists. On Turso they travel in one round trip."""
+        if self._dirty:
+            self._bump()
+        if hasattr(self.con, "read_many"):
+            return self.con.read_many(stmts)
+        return [self.con.execute(sql, args or ()).fetchall() for sql, args in stmts]
+
     def commit(self):
         self._bump()
         return self.con.commit()
@@ -628,6 +636,11 @@ def rows(sql, args=()):
     return [dict(r) for r in get_db().execute(sql, args).fetchall()]
 
 
+def read_many(stmts):
+    """[(sql, args), ...] -> [[dict row, ...], ...]: SELECTs that do not depend on each other, in one trip to Turso."""
+    return [[dict(r) for r in rs] for rs in get_db().read_many(stmts)]
+
+
 def one(sql, args=()):
     r = get_db().execute(sql, args).fetchone()
     return dict(r) if r else None
@@ -652,15 +665,17 @@ CURRENT_USER = contextvars.ContextVar("hub_user", default="")
 LOGGED = contextvars.ContextVar("hub_logged", default=False)
 
 
-def log(module, action, detail="", user=None):
-    """One line in the hub's activity list (Today / Follow-ups pages), with the person who did it."""
+def log(module, action, detail="", user=None, commit=True):
+    """One line in the hub's activity list (Today / Follow-ups pages), with the person who did it.
+    commit=False: the line waits for the caller's own commit, so on Turso it travels with the change it describes."""
     from datetime import datetime
     try:
         con = get_db()
         con.execute("INSERT INTO activity(at, module, action, detail, user) VALUES(?,?,?,?,?)",
                     (datetime.now().isoformat(timespec="seconds"), module, action, str(detail)[:500],
                      (CURRENT_USER.get() if user is None else user) or ""))
-        con.commit()
+        if commit:
+            con.commit()
         LOGGED.set(True)
     except Exception:  # noqa: BLE001 - never let the log break real work
         pass

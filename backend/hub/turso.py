@@ -250,6 +250,17 @@ class Connection:
             self.execute(stmt)
         self._flush()
 
+    def read_many(self, stmts):
+        """Several SELECTs that do not depend on each other, in ONE request (with any writes still queued):
+        [(sql, args), ...] -> [[row, ...], ...]. Each separate SELECT is a full round trip to Turso."""
+        curs = []
+        for sql, args in stmts:
+            cur = Cursor(self)
+            self._queue.append((cur, {"type": "execute", "stmt": {"sql": sql, "args": [_arg(a) for a in (args or ())]}}))
+            curs.append(cur)
+        self._flush()
+        return [cur.fetchall() for cur in curs]
+
     def commit(self):
         self._flush()
 

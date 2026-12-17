@@ -19,7 +19,7 @@ import os
 from collections import OrderedDict, defaultdict
 from datetime import date, datetime
 
-from ..db import get_db, get_setting, log, one, rows, set_setting
+from ..db import get_db, get_setting, log, one, read_many, rows, set_setting
 from . import files as F
 
 SETTING_ALLOW = "stores.allowance_pct"
@@ -86,21 +86,29 @@ def _seed(con):
     opening stock is replaced, entries after it stay). Then the master data is built."""
     from . import seeds
 
+    # what is kept and what was loaded, read in one trip (was two trips per file)
+    seeds._table(con)
+    kept, marks = read_many([("SELECT name, hash FROM st_seed_files", ()),
+                             ("SELECT key, value FROM settings WHERE key LIKE 'stores.seeded.%'", ())])
+    known = {r["name"]: r["hash"] for r in kept}
+    marked = {r["key"]: r["value"] for r in marks}
+
     def state(key):
-        r = con.execute("SELECT value FROM settings WHERE key=?", (f"stores.seeded.{key}",)).fetchone()
+        v = marked.get(f"stores.seeded.{key}")
         try:
-            return json.loads(r[0]) if r else None
+            return json.loads(v) if v else None
         except (TypeError, ValueError):
             return {}
 
     def mark(key, info):
+        marked[f"stores.seeded.{key}"] = json.dumps(info)
         con.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                     (f"stores.seeded.{key}", json.dumps(info)))
         con.commit()
 
     def read(name, key):
         """(dict, hash) when the seed file in use is not loaded yet, else (None, hash)."""
-        h = seeds.current_hash(con, name)
+        h = seeds.current_hash(con, name, known)
         if not h or (state(key) or {}).get("hash") == h:
             return None, h
         return seeds.load(con, name)
@@ -124,7 +132,7 @@ def _seed(con):
         mark("opening", dict(lines=len(d["lines"]), date=d["date"], source=d.get("source"), hash=h, at=_now()))
         print(f"[Stores] opening stock loaded from the seed file: {len(d['lines'])} parts as on {d['date']}")
         changed = True
-    h = seeds.current_hash(con, "master_extra.json")
+    h = seeds.current_hash(con, "master_extra.json", known)
     if changed or (h and (state("master") or {}).get("hash") != h):
         con.execute("DELETE FROM st_items WHERE (edited IS NULL OR edited='') AND min_stock IS NULL AND note IS NULL "
                     "AND kind <> 'NEW' AND source <> 'Added on the screen'")
@@ -191,39 +199,56 @@ def allowance():
 
 
 # ------------------------------------------------------------------ stock
-def stock_map(keys=None):
+_STOCK_SQL = ("SELECT item_key k, SUM(CASE WHEN kind='OUT' THEN -COALESCE(nos,0) ELSE COALESCE(nos,0) END) nos, "
+              "SUM(CASE WHEN kind='OUT' THEN -COALESCE(kgs,0) ELSE COALESCE(kgs,0) END) kgs, "
+              "SUM(CASE WHEN kind='OUT' THEN -COALESCE(mtrs,0) ELSE COALESCE(mtrs,0) END) mtrs "
+              "FROM st_moves WHERE removed=0 GROUP BY item_key")
+
+
+def stock_map(keys=None, rows_=None):
     """{item key: {"nos", "kgs", "mtrs"}} now."""
-    sql = ("SELECT item_key k, SUM(CASE WHEN kind='OUT' THEN -COALESCE(nos,0) ELSE COALESCE(nos,0) END) nos, "
-           "SUM(CASE WHEN kind='OUT' THEN -COALESCE(kgs,0) ELSE COALESCE(kgs,0) END) kgs, "
-           "SUM(CASE WHEN kind='OUT' THEN -COALESCE(mtrs,0) ELSE COALESCE(mtrs,0) END) mtrs "
-           "FROM st_moves WHERE removed=0 GROUP BY item_key")
-    out = {r["k"]: {u: round(r[u] or 0, 3) for u in UNITS} for r in _q(sql)}
+    out = {r["k"]: {u: round(r[u] or 0, 3) for u in UNITS} for r in (_q(_STOCK_SQL) if rows_ is None else rows_)}
     return out if keys is None else {k: out.get(k, dict(nos=0, kgs=0, mtrs=0)) for k in keys}
 
 
-def _names():
-    """A name for each item key: the BOM, the cutting details, then what was typed."""
+_NAMES_SQL = [("SELECT item_key k, item FROM st_moves WHERE removed=0 ORDER BY id", ()),
+              ("SELECT code, name FROM st_cut WHERE name IS NOT NULL", ()),
+              ("SELECT code, name FROM st_bom WHERE code IS NOT NULL AND name IS NOT NULL", ()),
+              ("SELECT main, main_name FROM st_bom WHERE main_name IS NOT NULL", ()),
+              ("SELECT item_key, name FROM st_items WHERE name IS NOT NULL", ())]
+
+
+def _names(got=None):
+    """A name for each item key: the BOM, the cutting details, then what was typed.
+    got: the rows of _NAMES_SQL already read (else read here, in one trip)."""
+    if got is None:
+        _db()
+        got = read_many(_NAMES_SQL)
+    moved, cut, bom, mains, master = got
     n = {}
-    for r in _q("SELECT item_key k, item FROM st_moves WHERE removed=0 ORDER BY id"):
+    for r in moved:
         n[r["k"]] = r["item"]
-    for r in _q("SELECT code, name FROM st_cut WHERE name IS NOT NULL"):
+    for r in cut:
         n.setdefault(r["code"], r["name"])
-    for r in _q("SELECT code, name FROM st_bom WHERE code IS NOT NULL AND name IS NOT NULL"):
+    for r in bom:
         n.setdefault(F.norm(r["code"]), r["name"])
-    for r in _q("SELECT main, main_name FROM st_bom WHERE main_name IS NOT NULL"):
+    for r in mains:
         n.setdefault(r["main"], r["main_name"])
-    for r in _q("SELECT item_key, name FROM st_items WHERE name IS NOT NULL"):   # the master's name wins
+    for r in master:   # the master's name wins
         n[r["item_key"]] = r["name"]
     return n
 
 
 def stock(q=""):
     q = F.norm(q)
-    s = stock_map()
-    last = {r["k"]: r for r in _q(
-        "SELECT item_key k, MAX(CASE WHEN kind IN ('IN','OPEN') THEN mdate END) last_in, "
-        "MAX(CASE WHEN kind='OUT' THEN mdate END) last_out, MAX(item) item FROM st_moves WHERE removed=0 GROUP BY item_key")}
-    names = _names()
+    _db()
+    got = read_many([(_STOCK_SQL, ()),            # everything in one trip to the cloud database
+                     ("SELECT item_key k, MAX(CASE WHEN kind IN ('IN','OPEN') THEN mdate END) last_in, "
+                      "MAX(CASE WHEN kind='OUT' THEN mdate END) last_out, MAX(item) item FROM st_moves WHERE removed=0 "
+                      "GROUP BY item_key", ())] + _NAMES_SQL)
+    s = stock_map(rows_=got[0])
+    last = {r["k"]: r for r in got[1]}
+    names = _names(got[2:])
     out = []
     for k, v in s.items():
         item = k if k in names else (last.get(k, {}).get("item") or k)
@@ -391,24 +416,33 @@ def count_item(b):
 
 def suggestions():
     """Items, suppliers and people for the entry boxes."""
+    _db()
+    # the eight reads in one trip to the cloud database (each was a round trip of its own)
+    moved, codes, mains, rms, master, sup, ppl, depts = read_many([
+        ("SELECT item, item_key FROM st_moves WHERE removed=0 ORDER BY id DESC", ()),
+        ("SELECT DISTINCT code, name FROM st_bom WHERE code IS NOT NULL AND kind IN ('CHILD','BOUGHT')", ()),
+        ("SELECT DISTINCT main, main_name FROM st_bom", ()),
+        ("SELECT name FROM st_rm ORDER BY name", ()),
+        ("SELECT item_key, part_no, name FROM st_items ORDER BY item_key", ()),
+        ("SELECT party, MAX(id) i FROM st_moves WHERE kind='IN' AND party IS NOT NULL GROUP BY party ORDER BY i DESC LIMIT 300", ()),
+        ("SELECT party, MAX(id) i FROM st_moves WHERE kind='OUT' AND party IS NOT NULL GROUP BY party ORDER BY i DESC LIMIT 300", ()),
+        ("SELECT DISTINCT dept FROM st_moves WHERE dept IS NOT NULL LIMIT 100", ())])
     items = OrderedDict()
-    for r in _q("SELECT item, item_key FROM st_moves WHERE removed=0 ORDER BY id DESC"):
+    for r in moved:
         items.setdefault(r["item_key"], r["item"])
-    for r in _q("SELECT DISTINCT code, name FROM st_bom WHERE code IS NOT NULL AND kind IN ('CHILD','BOUGHT')"):
+    for r in codes:
         k = F.norm(r["code"])
         if k not in items and len(k) >= 6:
             items[k] = f"{r['code']} {r['name'] or ''}".strip()
-    for r in _q("SELECT DISTINCT main, main_name FROM st_bom"):
+    for r in mains:
         items.setdefault(r["main"], f"{r['main']} {r['main_name'] or ''}".strip())
-    for r in _q("SELECT name FROM st_rm ORDER BY name"):
+    for r in rms:
         items.setdefault(F.norm(r["name"]), r["name"])
-    for r in _q("SELECT item_key, part_no, name FROM st_items ORDER BY item_key"):
+    for r in master:
         items.setdefault(r["item_key"], f"{r['part_no'] or ''} {r['name'] or ''}".strip() or r["item_key"])
-    sup = [r["party"] for r in _q("SELECT party, MAX(id) i FROM st_moves WHERE kind='IN' AND party IS NOT NULL "
-                                  "GROUP BY party ORDER BY i DESC LIMIT 300")]
-    ppl = [r["party"] for r in _q("SELECT party, MAX(id) i FROM st_moves WHERE kind='OUT' AND party IS NOT NULL "
-                                  "GROUP BY party ORDER BY i DESC LIMIT 300")]
-    depts = [r["dept"] for r in _q("SELECT DISTINCT dept FROM st_moves WHERE dept IS NOT NULL LIMIT 100")]
+    sup = [r["party"] for r in sup]
+    ppl = [r["party"] for r in ppl]
+    depts = [r["dept"] for r in depts]
     return dict(items=list(items.values())[:5000], suppliers=sup, people=ppl, depts=depts)
 
 
@@ -528,12 +562,17 @@ def load_cutting(b):
 
 
 def data_status():
-    bom = _one("SELECT COUNT(*) lines, COUNT(DISTINCT main) mains FROM st_bom")
-    need = sum(1 for r in _q("SELECT * FROM st_bom") if F.missing(_ln(r)))
+    _db()
+    bom, all_bom, cut, opening, rm = read_many([          # one trip to the cloud database
+        ("SELECT COUNT(*) lines, COUNT(DISTINCT main) mains FROM st_bom", ()),
+        ("SELECT * FROM st_bom", ()),
+        ("SELECT COUNT(DISTINCT code) n FROM st_cut", ()),
+        ("SELECT COUNT(*) n, MAX(mdate) d FROM st_moves WHERE kind='OPEN' AND removed=0", ()),
+        ("SELECT * FROM st_rm ORDER BY kind, name", ())])
+    bom = bom[0]
+    need = sum(1 for r in all_bom if F.missing(_ln(r)))
     return dict(bom_main_parts=bom["mains"], bom_lines=bom["lines"], bom_needs_input=need,
-                cutting=_one("SELECT COUNT(DISTINCT code) n FROM st_cut")["n"],
-                opening=_one("SELECT COUNT(*) n, MAX(mdate) d FROM st_moves WHERE kind='OPEN' AND removed=0"),
-                rm_sizes=_q("SELECT * FROM st_rm ORDER BY kind, name"), allowance_pct=allowance())
+                cutting=cut[0]["n"], opening=opening[0], rm_sizes=rm, allowance_pct=allowance())
 
 
 def seed_status():

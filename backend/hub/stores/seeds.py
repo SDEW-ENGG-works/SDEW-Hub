@@ -85,11 +85,15 @@ def _store(con, name, raw, h, source):
     con.commit()
 
 
-def current_hash(con, name):
-    """The MD5 of the seed file in use, or None. A folder file that is new or changed is copied into the table."""
+def current_hash(con, name, known=None):
+    """The MD5 of the seed file in use, or None. A folder file that is new or changed is copied into the table.
+    known: {name: hash} already read from st_seed_files (saves a trip to the cloud database per file)."""
     _table(con)
     p = folder_path(name)
-    r = con.execute("SELECT hash FROM st_seed_files WHERE name=?", (name,)).fetchone()
+    if known is not None:
+        r = (known[name],) if known.get(name) else None
+    else:
+        r = con.execute("SELECT hash FROM st_seed_files WHERE name=?", (name,)).fetchone()
     if os.path.isfile(p):
         with open(p, "rb") as fh:
             raw = fh.read()

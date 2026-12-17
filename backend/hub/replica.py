@@ -119,6 +119,20 @@ class Hybrid:
     def _wrote(self):
         _state.update(dirty=True, wrote=time.time())
 
+    def read_many(self, stmts):
+        with _lock:
+            if all(self._local_ok(sql) for sql, _ in stmts):
+                try:
+                    out = []
+                    for sql, args in stmts:
+                        cur = self.rep.execute(sql, tuple(args or ()))
+                        names = [d[0] for d in (cur.description or [])]
+                        out.append([Row(zip(names, r)) for r in cur.fetchall()])
+                    return out
+                except Exception:  # noqa: BLE001 - as execute: ask Turso
+                    pass
+        return self.remote.read_many(stmts)
+
     def executemany(self, sql, seq):
         self._wrote()
         return self.remote.executemany(sql, seq)

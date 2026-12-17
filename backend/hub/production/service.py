@@ -15,7 +15,7 @@ import json
 from collections import OrderedDict
 from datetime import date, datetime
 
-from ..db import get_db, log, one, rows
+from ..db import get_db, log, one, read_many, rows
 from ..stores import files as SF
 from ..stores import service as SS
 
@@ -176,9 +176,11 @@ def upload_tafe(b):
     return res
 
 
-def _rev_qty(rid, month):
+def _rev_qty(rid, month, rows_=None):
     out = OrderedDict()
-    for r in _q("SELECT part, part_key, descr, qty FROM pr_tafe_lines WHERE rev_id=? AND month=? ORDER BY id", (rid, month)):
+    if rows_ is None:
+        rows_ = _q("SELECT part, part_key, descr, qty FROM pr_tafe_lines WHERE rev_id=? AND month=? ORDER BY id", (rid, month))
+    for r in rows_:
         p = out.get(r["part_key"])
         out[r["part_key"]] = (r["part"], r["descr"], (p[2] if p else 0) + (r["qty"] or 0))
     return out
@@ -284,36 +286,48 @@ def _sched(sid):
 def create_schedule(b):
     """A new DRAFT for a month: from a TAFE revision, from another SDEW schedule (copy), or blank."""
     month, plant = _month(b.get("month")), _plant(b.get("plant"))
-    if _one("SELECT 1 x FROM pr_sched WHERE month=? AND plant=? AND status='DRAFT'", (month, plant)):
-        raise ValueError(f"{plant} {mon_label(month)} already has a draft: open it, or delete it first")
     start = b.get("start") or "blank"
+    rid, fid = int(b.get("rev_id") or 0) if start == "tafe" else 0, int(b.get("from_id") or 0) if start == "copy" else 0
+    _db()
+    # every read in one trip to the cloud database (each was a round trip of its own)
+    ver_row, rev_rows, rev_lines, src_rows, src_lines = read_many([
+        ("SELECT MAX(version) v, MAX(CASE WHEN status='DRAFT' THEN 1 ELSE 0 END) draft FROM pr_sched WHERE month=? AND plant=?",
+         (month, plant)),
+        ("SELECT * FROM pr_tafe_rev WHERE id=?", (rid,)),
+        ("SELECT part, part_key, descr, qty FROM pr_tafe_lines WHERE rev_id=? AND month=? ORDER BY id", (rid, month)),
+        ("SELECT * FROM pr_sched WHERE id=?", (fid,)),
+        ("SELECT * FROM pr_sched_lines WHERE sched_id=? ORDER BY line_no", (fid,))])
+    if ver_row and ver_row[0]["draft"]:
+        raise ValueError(f"{plant} {mon_label(month)} already has a draft: open it, or delete it first")
     lines, based = [], "Blank"
     if start == "tafe":
-        r = _one("SELECT * FROM pr_tafe_rev WHERE id=?", (int(b.get("rev_id") or 0),))
+        r = rev_rows[0] if rev_rows else None
         if not r:
             raise ValueError("Choose the TAFE revision to start from")
         if (r["plant"] or "DBR") != plant:
             raise ValueError(f"That TAFE revision is for {r['plant']}, not {plant}")
-        for k, (part, descr, q) in _rev_qty(r["id"], month).items():
+        for k, (part, descr, q) in _rev_qty(r["id"], month, rev_lines).items():
             lines.append(dict(part=part, part_key=k, descr=descr, qty=q, reason="TAFE schedule", customer="TAFE", note=None))
         if not lines:
             raise ValueError(f"TAFE R{r['rev_no']} has no quantities for {mon_label(month)}")
         based = f"TAFE {plant} {mon_label(r['month'])} R{r['rev_no']}" + (f" ({r['label']})" if r["label"] else "")
     elif start == "copy":
-        src = _sched(int(b.get("from_id") or 0))
-        for x in _q("SELECT * FROM pr_sched_lines WHERE sched_id=? ORDER BY line_no", (src["id"],)):
+        if not src_rows:
+            raise LookupError("Schedule not found")
+        src = src_rows[0]
+        for x in src_lines:
             lines.append(dict(part=x["part"], part_key=x["part_key"], descr=x["descr"], qty=x["qty"], reason=x["reason"],
                               customer=x["customer"], note=x["note"]))
         based = f"SDEW {src['plant']} {mon_label(src['month'])} V{src['version']}"
-    ver = (_one("SELECT MAX(version) v FROM pr_sched WHERE month=? AND plant=?", (month, plant))["v"] or 0) + 1
+    ver = ((ver_row[0]["v"] if ver_row else 0) or 0) + 1
     con = _db()
     cur = con.execute("INSERT INTO pr_sched(month, version, status, based_on, note, created_by, created_at, updated_by, updated_at, plant) "
                       "VALUES(?,?,?,?,?,?,?,?,?,?)", (month, ver, "DRAFT", based, SF.txt(b.get("note"))[:500] or None,
                                                       _user(), _now(), _user(), _now(), plant))
     sid = cur.lastrowid
     _write_lines(con, sid, lines)
+    log("production", "SDEW schedule started", f"{plant} {mon_label(month)} V{ver} from {based}", commit=False)
     con.commit()
-    log("production", "SDEW schedule started", f"{plant} {mon_label(month)} V{ver} from {based}")
     return get_schedule(sid)
 
 
@@ -373,21 +387,33 @@ def delete_schedule(sid):
     return dict(ok=True)
 
 
-def _bom_mains():
-    try:
-        return {r["main"] for r in SS._q("SELECT DISTINCT main FROM st_bom")}
-    except Exception:  # noqa: BLE001
-        return set()
+_LATEST_REV = ("SELECT r.* FROM pr_tafe_rev r JOIN pr_sched s ON r.month=s.month AND r.plant=s.plant "
+               "WHERE s.id=? ORDER BY r.rev_no DESC LIMIT 1")
 
 
 def get_schedule(sid):
     """The schedule with, per line, TAFE's quantity in the latest revision for the month and the difference, and
-    TAFE's parts it leaves out."""
-    s = _sched(sid)
-    lines = _q("SELECT * FROM pr_sched_lines WHERE sched_id=? ORDER BY line_no", (sid,))
-    rev = _one("SELECT * FROM pr_tafe_rev WHERE month=? AND plant=? ORDER BY rev_no DESC LIMIT 1", (s["month"], s["plant"]))
-    tafe = _rev_qty(rev["id"], s["month"]) if rev else {}
-    mains = _bom_mains()
+    TAFE's parts it leaves out. Everything is read in one trip to the cloud database."""
+    _db()
+    try:
+        SS._db()          # the Stores app's tables (BOM, schedules sent to Stores)
+        stores = True
+    except Exception:  # noqa: BLE001
+        stores = False
+    stmts = [("SELECT * FROM pr_sched WHERE id=?", (sid,)),
+             ("SELECT * FROM pr_sched_lines WHERE sched_id=? ORDER BY line_no", (sid,)),
+             (_LATEST_REV, (sid,)),
+             (f"SELECT part, part_key, descr, qty FROM pr_tafe_lines WHERE rev_id=(SELECT id FROM ({_LATEST_REV})) "
+              "AND month=(SELECT month FROM pr_sched WHERE id=?) ORDER BY id", (sid, sid))]
+    if stores:
+        stmts += [("SELECT DISTINCT main FROM st_bom", ()),
+                  ("SELECT 1 x FROM st_sched WHERE id=(SELECT stores_sched_id FROM pr_sched WHERE id=?)", (sid,))]
+    got = read_many(stmts)
+    if not got[0]:
+        raise LookupError("Schedule not found")
+    s, lines, rev = got[0][0], got[1], (got[2][0] if got[2] else None)
+    tafe = _rev_qty(rev["id"], s["month"], got[3]) if rev else {}
+    mains = {r["main"] for r in got[4]} if stores else set()
     sdew_total = OrderedDict()
     for x in lines:
         k = _match(x["part_key"], tafe) if tafe else None
@@ -408,16 +434,21 @@ def get_schedule(sid):
                          tafe=sum(q for _, _, q in tafe.values()), by_reason={k: v for k, v in by_reason.items() if v}),
              reasons=list(REASONS))
     if s["stores_sched_id"]:
-        s["in_stores"] = bool(SS._one("SELECT 1 x FROM st_sched WHERE id=?", (s["stores_sched_id"],)))
+        s["in_stores"] = bool(got[5]) if stores else False
     return s
 
 
 def release(sid):
     """DRAFT -> RELEASED (the month's earlier released version -> SUPERSEDED) and sent to the Stores app."""
-    s = _sched(sid)
+    _db()
+    srow, all_lines = read_many([("SELECT * FROM pr_sched WHERE id=?", (sid,)),
+                                 ("SELECT * FROM pr_sched_lines WHERE sched_id=? ORDER BY line_no", (sid,))])
+    if not srow:
+        raise LookupError("Schedule not found")
+    s = srow[0]
     if s["status"] != "DRAFT":
         raise ValueError("Only a draft can be released")
-    lines = [x for x in _q("SELECT * FROM pr_sched_lines WHERE sched_id=? ORDER BY line_no", (sid,)) if (x["qty"] or 0) > 0]
+    lines = [x for x in all_lines if (x["qty"] or 0) > 0]
     if not lines:
         raise ValueError("The schedule has no quantities to release")
     SS._db()   # the Stores app's tables
@@ -436,9 +467,9 @@ def release(sid):
     con.execute("UPDATE pr_sched SET status='SUPERSEDED' WHERE month=? AND plant=? AND status='RELEASED'", (s["month"], s["plant"]))
     con.execute("UPDATE pr_sched SET status='RELEASED', released_by=?, released_at=?, stores_sched_id=? WHERE id=?",
                 (_user(), _now(), st_id, sid))
+    log("production", "SDEW schedule released to stores", f"{name}: {len(per)} parts", commit=False)
+    log("stores", "Schedule received from Production", f"{name}: {len(per)} parts", commit=False)
     con.commit()
-    log("production", "SDEW schedule released to stores", f"{name}: {len(per)} parts")
-    log("stores", "Schedule received from Production", f"{name}: {len(per)} parts")
     return get_schedule(sid)
 
 

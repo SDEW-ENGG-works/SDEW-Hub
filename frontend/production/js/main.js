@@ -184,9 +184,13 @@ async function startFromTafe(revId) {
     try { d = await apiJson('/api/production/schedules', 'POST', { month: WK.month, plant: WK.plant, start: 'tafe', rev_id: revId }); }
     catch (e) { setBusy($('pp-start'), false); return showToast(esc(e.message), 'danger', 7000); }
     showToast(`Draft ${esc(d.plant)} ${esc(d.month_label)} V${d.version} started from TAFE's schedule`, 'success');
-    await Promise.all([loadMeta(), loadSteps()]);
-    await loadList();
-    show(d);
+    show(d);                     // open it at once; the lists catch up behind it (each reload is trips to the database)
+    afterCreate(d);
+}
+
+function afterCreate(d) {
+    loadSteps(); loadList();
+    if (!PR.meta.months.some(m => m.month === d.month)) loadMeta();    // a month new to the lists
 }
 
 // ---------------------------------------------------------------- new schedule
@@ -220,9 +224,8 @@ async function createSched() {
     try { d = await apiJson('/api/production/schedules', 'POST', b); } catch (e) { return showToast(esc(e.message), 'danger', 6000); }
     closeModal('new-modal');
     showToast(`Draft ${esc(d.plant)} ${esc(d.month_label)} V${d.version} made`, 'success');
-    await Promise.all([loadMeta(), loadSteps()]);
-    await loadList();
     show(d);
+    afterCreate(d);
 }
 
 // ---------------------------------------------------------------- editor
