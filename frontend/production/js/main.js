@@ -127,7 +127,7 @@ async function loadMeta() {
     [['list-month', true], ['tf-list-month', true]].forEach(([id, all]) => { const v = keep(id); $(id).innerHTML = opts(all); $(id).value = v || ''; });
     const v = $('tf-month').value;
     const near = [];
-    for (let i = -1; i < 4; i++) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + i); near.push(d.toISOString().slice(0, 7)); }
+    for (let i = -1; i < 4; i++) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + i); near.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }
     $('tf-month').innerHTML = '<option value="">No, the month chosen at the top</option>' + near.map(m => `<option value="${m}">${monLabel(m)}</option>`).join('');
     $('tf-month').value = v;
     $('dl-parts').innerHTML = PR.meta.parts.map(p => `<option value="${esc(p.part)}">${esc(p.name || '')}</option>`).join('');
@@ -205,7 +205,7 @@ async function fillStarts() {
     $('nw-rev').disabled = start !== 'tafe';
     $('nw-from').disabled = start !== 'copy';
     try {
-        const [t, s] = await Promise.all([api(`/api/production/tafe?month=${m}&plant=${pl}`), api('/api/production/schedules')]);
+        const [t, s] = await Promise.all([api(`/api/production/tafe?month=${m}&plant=${encodeURIComponent(pl)}`), api('/api/production/schedules')]);
         $('nw-rev').innerHTML = t.revisions.map(r => `<option value="${r.id}">R${r.rev_no}${r.label ? ' · ' + esc(r.label) : ''} · received ${shortDate(r.received_on)} · ${r.parts} parts, ${r0(r.total)} nos</option>`).join('')
             || `<option value="">No TAFE revision kept for ${esc(pl)} ${monLabel(m)}</option>`;
         $('nw-from').innerHTML = s.schedules.map(x => `<option value="${x.id}">${esc(x.plant)} ${esc(x.month_label)} V${x.version} (${x.status.toLowerCase()}) · ${x.lines} lines</option>`).join('')
@@ -379,17 +379,21 @@ function pasteLines() {
         if (!row.trim()) return;
         const c = row.split('\t').map(s => s.trim());
         if (c.length === 1) { const m = row.trim().match(/^(\S+)\s+([\d.,]+)$/); if (m) { c[0] = m[1]; c[1] = m[2]; } }
+        const isNum = v => v !== undefined && /^-?[\d,]*\.?\d+$/.test(String(v).trim());
+        let descr = '';
+        // copied from TAFE's sheet as Part no, Description, Qty: take the description and move on
+        if (!isNum(c[1]) && isNum(c[2])) { descr = c[1]; c.splice(1, 1); }
         const q = parseFloat(String(c[1] || '').replace(/,/g, ''));
         if (!c[0] || isNaN(q)) { bad.push(i + 1); return; }
         const reason = reasons.find(r => r.toLowerCase() === String(c[2] || '').toLowerCase()) || $('ps-reason').value;
         const p = PR.meta.parts.find(p => norm(p.part) === norm(c[0]));
-        PR.lines.push({ part: c[0], descr: p ? p.name || '' : '', qty: q, reason, customer: c[3] || $('ps-customer').value, note: c[4] || '',
+        PR.lines.push({ part: c[0], descr: descr || (p ? p.name || '' : ''), qty: q, reason, customer: c[3] || $('ps-customer').value, note: c[4] || '',
             in_bom: PR.meta.parts.length ? PR.meta.parts.some(p => norm(p.part) === norm(c[0]) || matchKey(norm(p.part), norm(c[0]))) : null });
         n++;
     });
     closeModal('paste-modal');
     if (n) { dirty(); renderLines(); }
-    showToast(`${n} line(s) added${bad.length ? `; rows ${bad.join(', ')} skipped (part and qty needed)` : ''}`, bad.length ? 'warning' : 'success', 6000);
+    showToast(`${n} line(s) added${bad.length ? `; rows ${bad.join(', ')} skipped (part and qty needed)` : ''}`, bad.length ? 'danger' : 'success', 6000);
 }
 
 async function saveSched(quiet) {
@@ -434,7 +438,7 @@ async function deleteDraft() {
 }
 
 function downloadSched() {
-    if (PR.dirty) showToast('Downloading the last saved lines (save first for the changes)', 'warning');
+    if (PR.dirty) showToast('Downloading the last saved lines (save first for the changes)', 'info');
     downloadFile(`/api/production/schedules/${PR.cur.id}.xlsx`, $('ed-xlsx'), 'SDEW schedule.xlsx');
 }
 
@@ -510,7 +514,7 @@ async function deleteTafe(id, name) {
 async function loadCompare(month, plant) {
     const m = month || WK.month;
     const pl = plant || WK.plant;
-    if (!m) return showToast('Keep a TAFE revision first', 'warning');
+    if (!m) return showToast('Keep a TAFE revision first', 'info');
     try { TF.cmp = await api(`/api/production/tafe/compare?month=${m}&plant=${encodeURIComponent(pl)}`); } catch (e) { return showToast(esc(e.message), 'danger'); }
     $('cmp-card').style.display = '';
     renderCompare();
@@ -550,7 +554,7 @@ async function svPreset(p) {
     const src = SV.src || {};
     const last = [src.schedule && src.schedule.last, src.tally && (src.tally.last || '').slice(0, 7), thisMonth()].filter(Boolean).sort().pop();
     if (p === 'sched') {
-        if (!src.schedule || !src.schedule.first) return showToast('No TAFE schedule kept for this plant yet', 'warning');
+        if (!src.schedule || !src.schedule.first) return showToast('No TAFE schedule kept for this plant yet', 'info');
         $('sv-from').value = src.schedule.first; $('sv-to').value = src.schedule.last;
     } else if (p === 'fy') {
         const t = thisMonth(), [y, m] = t.split('-').map(Number);
@@ -721,6 +725,7 @@ const pcParams = () => { const a = $('pc-allow').value; return a !== '' ? 'allow
 
 async function loadProcure() {
     const id = $('pc-sched').value;
+    $('pc-xlsx').disabled = !id;
     if (!id) {
         $('pc-stats').innerHTML = ''; $('pc-tabs').innerHTML = '';
         $('pc-table').innerHTML = `<tbody><tr><td class="muted-cell">The ${esc(WK.plant)} ${monLabel(WK.month)} SDEW schedule is not released yet. Release it in step 2, then the parts to buy show here.

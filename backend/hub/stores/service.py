@@ -383,6 +383,7 @@ def count_item(b):
                 "VALUES('COUNT',?,?,?,?,?,?,?,?,?,?)",
                 (_day(b.get("mdate")), datetime.now().strftime("%H:%M"), item[:300], key, diff["nos"], diff["kgs"],
                  diff["mtrs"], F.txt(b.get("note"))[:500] or f"counted; book showed {now}", _user(), _now()))
+    _master_add(con, item, key, "Count")      # a part found on the shelf joins the master, as an entry's part does
     con.commit()
     log("stores", "Counted", f"{item}: " + ", ".join(f"{counted[u]:g} {u}" for u in UNITS if counted[u] is not None))
     return dict(changed=True, stock=stock_map([key])[key], difference=diff)

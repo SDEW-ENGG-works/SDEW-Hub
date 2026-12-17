@@ -151,6 +151,9 @@ def upload_tafe(b):
         raise ValueError(f"The file has no column for {mon_label(month)}; it has {', '.join(mon_label(x) for x in s['months'])}")
     last = _one("SELECT MAX(rev_no) n FROM pr_tafe_rev WHERE month=? AND plant=?", (month, plant))["n"] or 0
     lines = [x for x in s["lines"] if x["month"] == month]
+    if not lines:
+        raise ValueError(f"The {mon_label(month)} column of sheet \"{s['sheet']}\" has no quantities: nothing to keep. "
+                         "Check that it is the right sheet and that the quantities are numbers.")
     prev = _one("SELECT id FROM pr_tafe_rev WHERE month=? AND plant=? ORDER BY rev_no DESC LIMIT 1", (month, plant))
     changes = _diff(_rev_qty(prev["id"], month) if prev else {}, {x["key"]: (x["part"], x["descr"], x["qty"]) for x in lines})
     res = dict(sheet=s["sheet"], sheets=s["sheets"], months=s["months"], month=month, plant=plant, rev_no=last + 1,

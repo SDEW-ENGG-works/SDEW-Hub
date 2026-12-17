@@ -45,7 +45,7 @@ async function loadFlParts() {
 async function loadAssign() {
     const m = FL.calMonth;
     try {
-        [FL.cal, FL.plan] = await Promise.all([api(`/api/production/ic/calendar?month=${m}&plant=${flPlant()}`), api(`/api/production/ic/plan?month=${m}&plant=${flPlant()}`)]);
+        [FL.cal, FL.plan] = await Promise.all([api(`/api/production/ic/calendar?month=${m}&plant=${encodeURIComponent(flPlant())}`), api(`/api/production/ic/plan?month=${m}&plant=${encodeURIComponent(flPlant())}`)]);
     } catch (e) { return showToast(esc(e.message), 'danger'); }
     drawCal(); renderAssign();
 }
@@ -165,7 +165,7 @@ async function loadBoard() {
     renderBoard();
 }
 
-const ymdAdd = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+const ymdAdd = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };   // local date (toISOString is UTC: a day early in India)
 
 function renderBoard() {
     const st = FL.tab, q = norm($('bd-q').value);

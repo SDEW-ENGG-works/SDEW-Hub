@@ -42,7 +42,7 @@ async function loadTally() {
     if (!$('tl-to').value) $('tl-to').value = today();
     if (!$('tl-from').value) {
         const f = p.last_to ? new Date(new Date(p.last_to).getTime() - 3 * 86400000) : new Date(Date.now() - 30 * 86400000);
-        $('tl-from').value = f.toISOString().slice(0, 10);       // a few days back: vouchers entered late in Tally come too
+        $('tl-from').value = `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;      // a few days back: vouchers entered late in Tally come too
     }
     const comps = d.companies || [];
     $('tl-comp-wrap').style.display = comps.length > 1 ? '' : 'none';

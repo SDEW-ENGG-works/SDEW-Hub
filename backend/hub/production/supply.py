@@ -298,8 +298,9 @@ def import_sheets(b):
         dup = m in seen
         seen.add(m)
         found.append(dict(sheet=sh, month=m, label=S.mon_label(m), parts=len(lines), total=sum(q.values()),
-                          note="already kept (same quantities)" if same else ("a second sheet for this month" if dup else ""),
-                          keep=not same, lines=lines, months=s["months"]))
+                          note="no quantities for this month: skipped" if not lines else ("already kept (same quantities)" if same
+                               else ("a second sheet for this month" if dup else "")),
+                          keep=bool(lines) and not same, lines=lines, months=s["months"]))
     kept = 0
     if b.get("save"):
         con = S._db()

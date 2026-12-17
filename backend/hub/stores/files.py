@@ -57,8 +57,11 @@ def _num(v) -> Optional[float]:
         return None
     if isinstance(v, (int, float)):
         return float(v)
+    t = str(v).strip() if v is not None else ""
+    if re.fullmatch(r"-?\d{1,3}(,\d{2,3})+(\.\d+)?", t):   # 1,200 or 1,20,000 typed as text
+        t = t.replace(",", "")
     try:
-        return float(str(v).strip())
+        return float(t)
     except (TypeError, ValueError):
         return None
 
