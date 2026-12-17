@@ -15,16 +15,20 @@ async function loadDrCopies() {
     drcBusy('Loading DRs…');
     try { DRC.data = await api('/api/drinv/drcopies?' + p); } catch (e) { drcBusy(''); return showToast(e.message, 'danger'); }
     drcBusy('');
-    if (!drcEl('drc-from').value) drcEl('drc-from').value = DRC.data.since;
-    if (!drcEl('drc-to').value) drcEl('drc-to').value = DRC.data.until;
     renderDrCopies();
+}
+
+// Sent to Tally: the dates are the invoice dates (blank = all)
+function drcInDates(iso) {
+    const f = drcEl('drc-from').value, t = drcEl('drc-to').value;
+    return (!f || (iso || '') >= f) && (!t || (iso || '') <= t);
 }
 
 function drcShown() {
     const q = DRC.q.trim().toUpperCase();
     return (DRC.data ? DRC.data.drs : []).filter(d =>
         (!DRC.plant || d.plant === DRC.plant) &&
-        (DRC.open === 'all' || (DRC.open === 'sent' ? d.sent : d.pending)) &&
+        (DRC.open === 'all' || (DRC.open === 'sent' ? d.sent && drcInDates(d.sent_date) : d.pending)) &&
         (DRC.show === 'all' || (DRC.show === 'todo') === !d.printed_at) &&
         (!q || `${d.dr_no} ${d.parts} ${d.invoices.join(' ')} ${d.lines.map(l => l.part_name + ' ' + l.order_no).join(' ')}`.toUpperCase().includes(q)));
 }
@@ -32,12 +36,12 @@ function drcShown() {
 function renderDrCopies() {
     if (!DRC.data) return;
     const all = DRC.data.drs, list = drcShown();
-    const todo = all.filter(d => !d.printed_at && (DRC.open === 'all' || (DRC.open === 'sent' ? d.sent : d.pending)));
+    const todo = all.filter(d => !d.printed_at && (DRC.open === 'all' || (DRC.open === 'sent' ? d.sent && drcInDates(d.sent_date) : d.pending)));
     const list2 = DRC.open === 'sent' ? [...list].sort((a, b) => (b.sent_date || '').localeCompare(a.sent_date || '') || b.dr_no.localeCompare(a.dr_no)) : list;
     const chip = (grp, k, label) => `<button class="dc-chip ${DRC[grp] === k ? 'on' : ''}" onclick="DRC.${grp}='${k}';renderDrCopies()">${label}</button>`;
     drcEl('drc-plants').innerHTML = chip('plant', '', 'All plants') + DRC.data.plants.map(p =>
         chip('plant', p, `${esc(p)} <b>${todo.filter(d => d.plant === p).length}</b>`)).join('');
-    drcEl('drc-show').innerHTML = chip('open', 'sent', `Sent to Tally <b>${all.filter(d => d.sent).length}</b>`) + chip('open', 'pending', 'Pending DRs') + chip('open', 'all', 'All DRs') + ' '
+    drcEl('drc-show').innerHTML = chip('open', 'sent', `Sent to Tally <b>${all.filter(d => d.sent && drcInDates(d.sent_date)).length}</b>`) + chip('open', 'pending', 'Pending DRs') + chip('open', 'all', 'All DRs') + ' '
         + chip('show', 'todo', `Not printed <b>${todo.length}</b>`) + chip('show', 'done', 'Printed') + chip('show', 'all', 'All');
     const ticked = list.filter(d => DRC.ticked.has(d.dr_no));
     drcEl('drc-sel').textContent = (ticked.length ? `${ticked.length} DR(s) ticked · ` : '')

@@ -126,9 +126,8 @@ def _window(since, until):
 
 def listing(since="", until=""):
     ensure()
-    since = since or (date.today() - timedelta(days=30)).isoformat()
-    until = until or date.today().isoformat()
-    w = _window(since, until)
+    # no dates picked: every DR (the page opens with the dates blank, 17 Dec 2026)
+    w = _window(since or "2000-01-01", until or "2999-12-31")
     printed = {r["dr_no"]: r for r in rows("SELECT dr_no, printed_at, printed_by, prints FROM drinv_drprints "
                                            "WHERE printed_at IS NOT NULL")}
     out = []
