@@ -15,6 +15,7 @@ import base64
 import io
 import json
 import math
+import os
 from collections import OrderedDict, defaultdict
 from datetime import date, datetime
 
@@ -78,16 +79,12 @@ SEED_DIR_NAME = "stores_seed"     # data\stores_seed\ next to the hub's database
 
 
 def _seed(con):
-    """The data SDEW gave, in data\\stores_seed\\: BOM + child-parts sheet (bom.json), cutting details (cutting.json),
-    opening stock (opening.json) and the extra master data (master_extra.json). Each file goes into the database once;
-    a newer copy of a file (it changed) is loaded again (kg / lengths typed on the screen are kept; the opening stock
-    is replaced, entries after it stay). Then the master data is built."""
-    import hashlib
-    import os
-    from .. import config
-    folder = os.path.join(config.DATA_DIR, SEED_DIR_NAME)
-    if not os.path.isdir(folder):
-        return
+    """The data SDEW gave: BOM + child-parts sheet (bom.json), cutting details (cutting.json), opening stock
+    (opening.json) and the extra master data (master_extra.json), from data\\stores_seed\\ on the SDEW PC or, on the
+    website, from the copies kept in the database (seeds.py; uploaded on BOM & data). Each file goes into the
+    database once; a newer copy of a file (it changed) is loaded again (kg / lengths typed on the screen are kept; the
+    opening stock is replaced, entries after it stay). Then the master data is built."""
+    from . import seeds
 
     def state(key):
         r = con.execute("SELECT value FROM settings WHERE key=?", (f"stores.seeded.{key}",)).fetchone()
@@ -101,38 +98,37 @@ def _seed(con):
                     (f"stores.seeded.{key}", json.dumps(info)))
         con.commit()
 
-    def read(name):
-        p = os.path.join(folder, name)
-        if not os.path.isfile(p):
-            return None, None
-        raw = open(p, "rb").read()
-        return json.loads(raw.decode("utf-8")), hashlib.md5(raw).hexdigest()
+    def read(name, key):
+        """(dict, hash) when the seed file in use is not loaded yet, else (None, hash)."""
+        h = seeds.current_hash(con, name)
+        if not h or (state(key) or {}).get("hash") == h:
+            return None, h
+        return seeds.load(con, name)
 
     changed = False
-    d, h = read("bom.json")
-    if d and (state("bom") or {}).get("hash") != h:
+    d, h = read("bom.json", "bom")
+    if d:
         _save_bom(con, d["lines"], user="seed")
         mark("bom", dict(lines=len(d["lines"]), source=d.get("source"), hash=h, at=_now()))
-        print(f"[Stores] BOM loaded from {SEED_DIR_NAME}: {len(d['lines'])} lines")
+        print(f"[Stores] BOM loaded from the seed file: {len(d['lines'])} lines")
         changed = True
-    d, h = read("cutting.json")
-    if d and (state("cutting") or {}).get("hash") != h:
+    d, h = read("cutting.json", "cutting")
+    if d:
         _save_cut(con, d["rows"])
         mark("cutting", dict(rows=len(d["rows"]), source=d.get("source"), hash=h, at=_now()))
-        print(f"[Stores] cutting details loaded from {SEED_DIR_NAME}: {len(d['rows'])} rows")
+        print(f"[Stores] cutting details loaded from the seed file: {len(d['rows'])} rows")
         changed = True
-    d, h = read("opening.json")
-    if d and (state("opening") or {}).get("hash") != h:
+    d, h = read("opening.json", "opening")
+    if d:
         _save_opening(con, d["lines"], d["date"], d.get("source") or "seed", user="seed")
         mark("opening", dict(lines=len(d["lines"]), date=d["date"], source=d.get("source"), hash=h, at=_now()))
-        print(f"[Stores] opening stock loaded from {SEED_DIR_NAME}: {len(d['lines'])} parts as on {d['date']}")
+        print(f"[Stores] opening stock loaded from the seed file: {len(d['lines'])} parts as on {d['date']}")
         changed = True
-    extra, h = read("master_extra.json")
-    if changed or (state("master") or {}).get("hash") != h:
-        if changed or (state("master") or {}).get("hash") != h:
-            con.execute("DELETE FROM st_items WHERE (edited IS NULL OR edited='') AND min_stock IS NULL AND note IS NULL "
-                        "AND kind <> 'NEW' AND source <> 'Added on the screen'")
-        n = build_master(con, extra or {})
+    h = seeds.current_hash(con, "master_extra.json")
+    if changed or (h and (state("master") or {}).get("hash") != h):
+        con.execute("DELETE FROM st_items WHERE (edited IS NULL OR edited='') AND min_stock IS NULL AND note IS NULL "
+                    "AND kind <> 'NEW' AND source <> 'Added on the screen'")
+        n = build_master(con, _extra(con))
         mark("master", dict(items=n, hash=h, at=_now()))
         print(f"[Stores] master data built: {n} items")
 
@@ -539,6 +535,40 @@ def data_status():
                 rm_sizes=_q("SELECT * FROM st_rm ORDER BY kind, name"), allowance_pct=allowance())
 
 
+def seed_status():
+    from . import seeds
+    return dict(files=seeds.status(_db()))
+
+
+def upload_seeds(b):
+    """Seed files uploaded on BOM & data: [{name, data(base64), gz}] -> kept in the database, then loaded."""
+    from . import seeds
+    fl = b.get("files") or []
+    if not fl:
+        raise ValueError("Choose the seed files (bom.json, cutting.json, opening.json, master_extra.json, intercom_flow.json)")
+    con = _db()
+    got = []
+    for f in fl:
+        name = os.path.basename(F.txt(f.get("name"))).lower()
+        got.append(seeds.put(con, name, f.get("data"), bool(f.get("gz"))))
+    load_seeds(con)
+    log("stores", "Seed files uploaded", ", ".join(f"{g['name']} ({g['rows']})" for g in got))
+    return dict(uploaded=got, files=seeds.status(con))
+
+
+def load_seeds(con=None):
+    """Load what is new in the seed files now (Stores, then Production's flow colours, which need the BOM)."""
+    con = con or _db()
+    _seed(con)
+    try:
+        from ..production import intercom
+        intercom._db()
+        intercom._seed(con)
+    except Exception:  # noqa: BLE001 - Production's colours must never stop the Stores load
+        import traceback
+        traceback.print_exc()
+
+
 def set_rm(b):
     name = F.txt(b.get("name"))
     if not _one("SELECT 1 x FROM st_rm WHERE name=?", (name,)):
@@ -878,14 +908,14 @@ KIND_NAMES = {"MAIN": "Main part", "CHILD": "Child part (made)", "BOUGHT": "Boug
               "OTHER": "Other part", "NEW": "New (from an entry)"}
 
 
-def _extra():
-    import os
-    from .. import config
-    p = os.path.join(config.DATA_DIR, SEED_DIR_NAME, "master_extra.json")
-    if os.path.isfile(p):
-        with open(p, "r", encoding="utf-8") as fh:
-            return json.load(fh)
-    return {}
+def _extra(con=None):
+    """master_extra.json (sheet parts, the shop's own names): the PC folder, else the copy in the database."""
+    from . import seeds
+    try:
+        d, _ = seeds.load(con or _db(), "master_extra.json")
+    except Exception:  # noqa: BLE001 - a bad copy must not stop the master being built
+        d = None
+    return d or {}
 
 
 def _master_add(con, item, key, source, supplier=None):

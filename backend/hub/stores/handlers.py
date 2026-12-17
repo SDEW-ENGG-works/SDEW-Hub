@@ -23,11 +23,24 @@
   POST /api/stores/master                  {part_no, name, kind, unit, ...} add an item
   PUT  /api/stores/master/<key>            change name, kind, unit, raw material, spec, cut, kg/pc, supplier, min stock, note
   GET  /api/stores/master.xlsx?kind=       the master as Excel
+  From Tally (tally.py): Purchase / Receipt Note vouchers -> 'came in'
+  GET  /api/stores/tally/plan?from=&to=&company=   the requests, half a month each
+  POST /api/stores/tally                   (PC hub) {xml} post it to this PC's Tally; the website uses the Tally bridge
+  POST /api/stores/tally/save              {from, to, company, text|gz} Tally's answer to one request
+  POST /api/stores/tally/done              {from, to, company, lines, new} the pull is finished
+  GET  /api/stores/tally/lines?status=new|taken|skipped|all&q=&from=&to=
+  POST /api/stores/tally/take              {lines: [{vkey, seq, item}]} -> 'came in' entries
+  POST /api/stores/tally/skip              {lines: [{vkey, seq}], undo}
+  GET  /api/stores/seeds                   seed files (bom.json ... intercom_flow.json): in the database? loaded?
+  POST /api/stores/seeds                   {files: [{name, data(base64), gz}]} keep them in the database and load them
 """
+import base64
+import gzip
 import re
 import urllib.parse
 
 from . import Response, route, service
+from . import tally as stally
 from ..http import ApiError
 
 
@@ -170,3 +183,60 @@ def master_xlsx(req):
     data, name = service.master_xlsx(req.arg("kind"))
     return Response(data, 200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     {"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@route("GET", r"/api/seeds")
+def seeds_status(req):
+    return service.seed_status()
+
+
+@route("POST", r"/api/seeds")
+def seeds_upload(req):
+    return _err(service.upload_seeds, req.json or {})
+
+
+# ---------------------------------------------------------------- from Tally
+def _text(b):
+    if b.get("gz"):
+        try:
+            return gzip.decompress(base64.b64decode(b["gz"])).decode("utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            raise ApiError("Tally's answer could not be read")
+    return b.get("text") or ""
+
+
+@route("GET", r"/api/tally/plan")
+def tally_plan(req):
+    return _err(stally.plan, req.arg("from"), req.arg("to"), req.arg("company", None))
+
+
+@route("POST", r"/api/tally")
+def tally_proxy(req):
+    return dict(text=_err(stally.proxy, (req.json or {}).get("xml")))
+
+
+@route("POST", r"/api/tally/save")
+def tally_save(req):
+    b = req.json or {}
+    return _err(stally.save, _text(b), b.get("from"), b.get("to"), b.get("company") or "")
+
+
+@route("POST", r"/api/tally/done")
+def tally_done(req):
+    b = req.json or {}
+    return stally.finish(b.get("company") or "", b.get("from"), b.get("to"), b)
+
+
+@route("GET", r"/api/tally/lines")
+def tally_lines(req):
+    return stally.lines(req.arg("status") or "new", req.arg("q"), req.arg("from"), req.arg("to"))
+
+
+@route("POST", r"/api/tally/take")
+def tally_take(req):
+    return _err(stally.take, req.json or {})
+
+
+@route("POST", r"/api/tally/skip")
+def tally_skip(req):
+    return _err(stally.skip, req.json or {})

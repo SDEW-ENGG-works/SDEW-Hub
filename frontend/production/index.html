@@ -155,6 +155,11 @@
                         <span class="st-grow"></span>
                         <button class="btn btn-primary btn-sm" onclick="openAddPart()">Add part</button>
                     </div>
+                    <div class="st-filters">
+                        <span class="hint no-margin" id="seed-note">Flow colours seed file (intercom_flow.json)</span>
+                        <input type="file" id="seed-file" accept=".json">
+                        <button class="btn btn-outline btn-sm" id="seed-save" onclick="uploadFlowSeed()">Upload and load</button>
+                    </div>
                     <div class="table-wrapper fl-scroll"><table class="data-table compact" id="pt-table"></table></div>
                 </div>
             </div>

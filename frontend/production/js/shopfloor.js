@@ -21,7 +21,7 @@ function flTab(t) {
     $('fl-parts').style.display = t === 'parts' ? '' : 'none';
     $('fl-board').style.display = ['production', 'painting', 'dispatch', 'stock', 'done'].includes(t) ? '' : 'none';
     if (t === 'assign') loadAssign();
-    else if (t === 'parts') renderParts();
+    else if (t === 'parts') { renderParts(); loadFlowSeed(); }
     else loadBoard();
 }
 
@@ -278,4 +278,44 @@ async function savePart() {
     closeModal('ap-modal');
     showToast(`${esc(p.part)} added`, 'success');
     await loadFlParts(); renderParts();
+}
+
+// ---------------------------------------------------------------- the flow colours seed file (kept in the database)
+async function seedB64(f) {
+    const buf = await f.arrayBuffer();
+    if (typeof CompressionStream !== 'undefined') {
+        const out = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < out.length; i += 0x8000) bin += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
+        return { name: f.name, data: btoa(bin), gz: true };
+    }
+    let bin = '';
+    const u = new Uint8Array(buf);
+    for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return { name: f.name, data: btoa(bin) };
+}
+
+function seedNote(files) {
+    const f = (files || [])[0];
+    if (!f || !$('seed-note')) return;
+    $('seed-note').textContent = 'Flow colours seed file (intercom_flow.json): ' + (f.on_pc_folder ? 'from the PC folder'
+        : f.in_db ? `in the database (${f.source === 'PC folder' ? 'copied from the SDEW PC' : 'uploaded'} ${when(f.at)})` : 'not in the database yet')
+        + (f.in_db || f.on_pc_folder ? (f.loaded ? ', loaded' : ', not loaded yet') : '');
+}
+
+async function loadFlowSeed() {
+    try { seedNote((await api('/api/production/seed')).files); } catch (e) { /* the note stays as it is */ }
+}
+
+async function uploadFlowSeed() {
+    const f = ($('seed-file').files || [])[0];
+    if (!f) return showToast('Choose intercom_flow.json', 'danger');
+    setBusy($('seed-save'), true, 'Uploading…');
+    try {
+        const d = await apiJson('/api/production/seed', 'POST', { files: [await seedB64(f)] });
+        seedNote(d.files);
+        $('seed-file').value = '';
+        showToast('Flow colours kept and loaded (colours changed here are kept)', 'success', 6000);
+        await loadFlParts(); renderParts();
+    } catch (e) { showToast(esc(e.message), 'danger', 9000); } finally { setBusy($('seed-save'), false); }
 }

@@ -179,3 +179,32 @@ Code: `backend/hub/services/backup.py`, `services/safety.py`, `security.py`; Adm
 Tested 29-Oct on a copy of the data through a mock Turso server: backup = exact copy of every table; restore after
 deleting half the GRIN lines brought every table back exactly; clear-data + put back; lockout; 413 / cross-site refusal;
 website "Back up now" handed to the PC agent; all pages load with the new browser rules (no blocked content).
+
+## Stores and Production: seed files on the website, purchases from Tally (17-Dec-2026)
+
+**Seed files in the database.** The Stores and Production apps load SDEW's prepared data from five JSON seed files:
+`bom.json`, `cutting.json`, `opening.json`, `master_extra.json` (`data\stores_seed\`) and `intercom_flow.json`
+(`data\production_seed\`). Those folders are on the SDEW PC only (`data\` is never pushed), so every seed file is now
+also kept in the table `st_seed_files` (gzip):
+- On the PC, a seed file in the folder is copied into the database whenever it is new or changed (the folder wins there).
+  With `USE_CLOUD_DB=1` the website then has it at once.
+- Anywhere else: **Stores > BOM & data > Seed files > Upload and load** (all five), or **Production > Shop floor >
+  Parts & flow** (`intercom_flow.json` only). The file is checked, kept and loaded at once.
+- Loading works as before: once per new / changed file (MD5); kg, lengths, colours and master changes typed on the
+  screen are kept. A changed `opening.json` replaces the opening stock (entries after it stay).
+Code: `backend/hub/stores/seeds.py`.
+
+**Stores > From Tally.** What came in, from Tally's **Purchase** and **Receipt Note (GRN)** vouchers, instead of typing it.
+- **Pull from Tally** (From / To, company if there are several): half a month per request; the PC hub asks its own
+  Tally, the website goes through the Tally bridge of the computer in use (as DC does). Lines kept in `st_tally_in`.
+- Each Tally stock item is matched to the Stores master by part number (first word), else by name / shop names. A line
+  that does not match can be given the right part (the choice is remembered, `st_tally_map`), or it becomes a new part.
+- Tick and **Take into stores**: each line becomes a "Came in" entry (supplier = party, Bill / DC = voucher type and
+  number, date = voucher date), linked to its Tally line so it is never taken twice. **Not for stores** puts a line
+  aside (tools, consumables …).
+- Not ticked by themselves: a Purchase line made against a Receipt Note ("received on GRN …": take the GRN), a line
+  that looks typed by hand already (same part and quantity within 3 days), cancelled / optional vouchers.
+- Pulling a period again follows Tally: lines of changed / deleted vouchers are updated / dropped; lines already taken
+  stay and are marked when Tally no longer has them or has another quantity (change the entry in Register).
+- Quantity: Tally's billed unit (Nos, Kgs or Mtrs); with an alternate unit ("10 Nos = 52 Kgs") the first one.
+Code: `backend/hub/stores/tally.py`, `frontend/stores/js/tally.js`.

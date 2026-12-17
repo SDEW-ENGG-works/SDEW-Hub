@@ -2,7 +2,7 @@
 const ST = { meta: null, stock: {}, today: [], reg: [], cur: null, edit: null };
 const SC = { check: null, list: [], cur: null, rep: null, tab: 'short' };
 const $ = id => document.getElementById(id);
-const VIEWS = ['entry', 'stock', 'master', 'register', 'schedule', 'data'];
+const VIEWS = ['entry', 'stock', 'master', 'tally', 'register', 'schedule', 'data'];
 const MS = { items: [], kind: '', cur: null };
 const UNITS = ['nos', 'kgs', 'mtrs'];
 const n0 = v => (v === null || v === undefined || v === '') ? '' : (Math.round(v * 1000) / 1000).toLocaleString('en-IN');
@@ -18,6 +18,7 @@ function switchView(v) {
     if (v === 'entry') loadToday();
     if (v === 'stock') loadStock();
     if (v === 'master') loadMaster();
+    if (v === 'tally') loadTally();
     if (v === 'register') loadRegister();
     if (v === 'schedule') loadSchedules();
     if (v === 'data') loadData();
@@ -385,11 +386,62 @@ async function loadData() {
         ['Cutting details', d.cutting ? `${d.cutting} child parts` : 'not loaded', !d.cutting]]
         .map(([k, v, hot]) => `<div class="st-stat ${hot ? 'hot' : ''}"><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('');
     $('allow').value = d.allowance_pct;
+    loadSeeds();
     if (!$('op-date').value) $('op-date').value = today();
     $('rm-table').innerHTML = '<thead><tr><th>Raw material</th><th>Type</th><th class="num">Kg per metre</th><th>Bought length (mm)</th></tr></thead><tbody>'
         + (d.rm_sizes.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.kind)}</td><td class="num">${r.kg_per_m ? r.kg_per_m.toFixed(4) : ''}</td>
             <td>${r.kind === 'plate' ? '' : `<input type="number" min="0" step="1" style="width:7rem" value="${r.std_len ?? ''}" onchange="saveRm(${esc(JSON.stringify(r.name))}, this.value)">`}</td></tr>`).join('')
             || '<tr><td colspan="4" class="muted-cell">Load the BOM and the cutting details to see the sizes.</td></tr>') + '</tbody>';
+}
+
+// ---------------------------------------------------------------- seed files (kept in the database for the website)
+async function gzipB64(buf) {
+    if (typeof CompressionStream === 'undefined') return null;
+    const stream = new Blob([buf]).stream().pipeThrough(new CompressionStream('gzip'));
+    const out = new Uint8Array(await new Response(stream).arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < out.length; i += 0x8000) bin += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
+    return btoa(bin);
+}
+
+async function readSeed(f) {
+    const buf = await f.arrayBuffer();
+    const gz = await gzipB64(buf);            // JSON shrinks ~10x: stays under the website's 4.5 MB per request
+    if (gz) return { name: f.name, data: gz, gz: true };
+    let bin = '';
+    const u = new Uint8Array(buf);
+    for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return { name: f.name, data: btoa(bin) };
+}
+
+function drawSeeds(files) {
+    const from = f => f.on_pc_folder ? 'PC folder (in use here)' : f.in_db ? (f.source === 'PC folder' ? 'copied from the SDEW PC' : 'uploaded') : '';
+    $('seed-table').innerHTML = '<thead><tr><th>File</th><th>What</th><th>App</th><th>In the database</th><th class="num">Size</th><th>Loaded</th></tr></thead><tbody>'
+        + files.map(f => `<tr><td><b>${esc(f.name)}</b></td><td>${esc(f.what)}</td><td>${esc(f.app === 'stores' ? 'Stores' : 'Production')}</td>
+            <td>${f.in_db ? `${esc(from(f))} · ${esc(when(f.at))}${f.by ? ' · ' + esc(f.by) : ''}` : f.on_pc_folder ? esc(from(f)) : '<span class="st-red">not yet</span>'}</td>
+            <td class="num">${f.size ? (f.size / 1024).toLocaleString('en-IN', { maximumFractionDigits: 0 }) + ' KB' : ''}</td>
+            <td>${f.loaded ? `yes${f.loaded_at ? ' · ' + esc(when(f.loaded_at)) : ''}` : (f.in_db || f.on_pc_folder) ? '<span class="st-red">not yet</span>' : ''}</td></tr>`).join('') + '</tbody>';
+    const n = files.filter(f => f.in_db).length;
+    $('seed-note').textContent = `${n} of ${files.length} in the database`;
+}
+
+async function loadSeeds() {
+    try { drawSeeds((await api('/api/stores/seeds')).files); } catch (e) { showToast(esc(e.message), 'danger'); }
+}
+
+async function uploadSeeds() {
+    const fs = [...($('seed-file').files || [])];
+    if (!fs.length) return showToast('Choose the seed files (.json)', 'danger');
+    setBusy($('seed-save'), true, 'Uploading…');
+    try {
+        const d = await apiJson('/api/stores/seeds', 'POST', { files: await Promise.all(fs.map(readSeed)) });
+        drawSeeds(d.files);
+        const pc = d.uploaded.filter(u => u.folder_wins).map(u => u.name);
+        showToast(`Kept and loaded: ${d.uploaded.map(u => esc(u.name)).join(', ')}` + (pc.length ? `. On this PC the folder copy of ${esc(pc.join(', '))} is still the one used.` : ''), 'success', 8000);
+        $('seed-file').value = '';
+        await Promise.all([loadStockMap(), loadMeta()]);
+        loadData();
+    } catch (e) { showToast(esc(e.message), 'danger', 9000); } finally { setBusy($('seed-save'), false); }
 }
 
 async function saveRm(name, v) {
@@ -439,6 +491,7 @@ async function loadCutting(save) {
 (async function init() {
     resetForm('in'); resetForm('out');
     try { await Promise.all([loadMeta(), loadStockMap()]); } catch (e) { return showToast(e.message, 'danger'); }
+    tallyCount();
     const h = location.hash.replace('#', '');
     if (VIEWS.includes(h) && h !== 'entry') return switchView(h);
     loadToday();

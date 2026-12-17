@@ -19,6 +19,8 @@
   GET    /api/production/supply?plant=&from=&to=&part=&which=latest|first   schedule vs DR vs supplied, by month / part
   GET    /api/production/supply.xlsx?...               the same as Excel (with a chart)
   GET    /api/production/supply/sources?plant=         how fresh the Tally invoices / DRs / schedules are
+  GET    /api/production/seed                      the flow colours seed file: in the database? loaded?
+  POST   /api/production/seed                      {files: [{name: intercom_flow.json, data, gz}]} keep it and load it
   Shop floor (the Intercom, intercom.py):
   GET    /api/production/ic/parts?q=                   main parts (BOM + added) with flow colour and child parts
   POST   /api/production/ic/parts                      {part, name, color, children: [{part, name, qty}]}
@@ -220,3 +222,20 @@ def ic_calendar(req):
 @route("GET", r"/api/ic/plan")
 def ic_plan(req):
     return _err(IC.plan, req.arg("plant") or None, req.arg("month") or None)
+
+
+@route("GET", r"/api/seed")
+def seed_status(req):
+    from ..stores import seeds
+    return dict(files=seeds.status(service._db(), "production"))
+
+
+@route("POST", r"/api/seed")
+def seed_upload(req):
+    from ..stores import service as stores
+    fl = (req.json or {}).get("files") or []
+    if any((f.get("name") or "").lower().rsplit("/", 1)[-1].rsplit("\\", 1)[-1] != "intercom_flow.json" for f in fl):
+        raise ApiError("Here only intercom_flow.json can be uploaded; the Stores seed files go on Stores > BOM & data")
+    r = _err(stores.upload_seeds, dict(files=fl))
+    r["files"] = [f for f in r["files"] if f["app"] == "production"]
+    return r

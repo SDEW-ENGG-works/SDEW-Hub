@@ -15,10 +15,8 @@ here; flow colours from Intercom's DBR PART DETAILES (data\\production_seed\\int
 Dinesh, 17 Dec: no link to Stores stock (nothing is shown or taken out); the month's SDEW schedule (or TAFE's) is shown
 beside the parts: schedule, assigned, done, balance. Own tables pr_ic_*; nothing else in the hub is changed.
 """
-import hashlib
 import json
 import math
-import os
 import uuid
 from collections import OrderedDict, defaultdict
 from datetime import date, datetime
@@ -122,18 +120,18 @@ def _count(v, label):
 
 # ------------------------------------------------------------------ flow colours from Intercom (seed, once)
 def _seed(con):
-    """data\\production_seed\\intercom_flow.json: {mains: [{part, name, color}], children: [[main, child part, child name]]}
+    """intercom_flow.json (data\\production_seed\\ on the SDEW PC, else the copy in the database): {mains: [{part, name, color}], children: [[main, child part, child name]]}
     from Intercom's DBR PART DETAILES. Loaded when it is new or changed; colours set here on the screen are kept."""
-    from .. import config
-    p = os.path.join(config.DATA_DIR, SEED_DIR_NAME, "intercom_flow.json")
-    if not os.path.isfile(p):
+    from ..stores import seeds
+    h = seeds.current_hash(con, "intercom_flow.json")     # the PC folder, else the copy in the database
+    if not h:
         return
-    raw = open(p, "rb").read()
-    h = hashlib.md5(raw).hexdigest()
     r = con.execute("SELECT value FROM settings WHERE key='production.seeded.intercom'").fetchone()
     if r and (json.loads(r[0]) or {}).get("hash") == h:
         return
-    d = json.loads(raw.decode("utf-8"))
+    d, h = seeds.load(con, "intercom_flow.json")
+    if not d:
+        return
     bom = {x["main"] for x in S._q("SELECT DISTINCT main FROM st_bom")} if _has_bom() else set()
     now = S._now()
     n = 0
