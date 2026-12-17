@@ -33,6 +33,8 @@ PAGES = [("today", "Today"), ("supp", "Supplementary Bill"), ("chep", "CHEP Tran
          ("items", "Follow-ups"), ("masters", "Masters"), ("pocheck", "PO Price Check"), ("drinv", "DR → Invoice"),
          ("drs", "Pending DRs"), ("dc", "DC (delivery challan)"), ("ssew", "Shirdi Sai"),
          ("fixtures", "Fixtures"), ("fxmd", "Fixtures - MD approval")]
+PAGES = PAGES + [("stores", "Stores")]          # Stores app (added 16 Dec 2026)
+PAGES = PAGES + [("production", "Production")]  # Production app (added 17 Dec 2026)
 PAGE_KEYS = [k for k, _ in PAGES]
 HUB_VIEWS = ("today", "find", "drop", "items", "masters")
 ALL = "*"
@@ -223,6 +225,10 @@ def needs(path):
         return "fxmd"                        # the MD's approve / reject
     if p.startswith("/api/fixtures/") or p == "/fixtures" or p.startswith("/fixtures/"):
         return ("fixtures", "fxmd")          # the MD sees the fixtures too
+    if p.startswith("/api/stores/") or p == "/stores" or p.startswith("/stores/"):   # Stores app
+        return "stores"
+    if p.startswith("/api/production/") or p == "/production" or p.startswith("/production/"):   # Production app
+        return "production"
     for m in ("supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs", "dc", "ssew", "fixtures"):
         if p.startswith(f"/api/{m}/") or p == f"/{m}" or p.startswith(f"/{m}/"):
             return m

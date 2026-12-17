@@ -1,0 +1,172 @@
+"""Stores API.
+
+  GET  /api/stores/meta                    counts, suggestions (items, suppliers, people), allowance
+  GET  /api/stores/moves?kind=&q=&from=&to=&removed=   entries, newest first
+  POST /api/stores/moves                   {kind: IN|OUT, item, nos, kgs, mtrs, party, dept, ref, mdate, mtime, note}
+  PUT  /api/stores/moves/<id>              change an entry
+  POST /api/stores/moves/<id>/remove       remove (kept, shown under Removed);  /restore puts it back
+  GET  /api/stores/stock?q=                stock in stores now, per item
+  GET  /api/stores/item?key=               one item: every entry with the running stock, by supplier
+  POST /api/stores/count                   {item, nos|kgs|mtrs, mdate, note} shelf count
+  GET  /api/stores/data                    BOM / cutting details / opening stock loaded, raw material sizes
+  POST /api/stores/load/opening            {name, data(base64), mdate, save}
+  POST /api/stores/load/bom                {files: [{name, data}], save}
+  POST /api/stores/load/cutting            {name, data, save}
+  PUT  /api/stores/rm                      {name, std_len | kg_per_m}
+  PUT  /api/stores/settings                {allowance_pct}
+  PUT  /api/stores/bom/<id>                {kg_pp, cut_mm}  where the files leave them out
+  GET  /api/stores/schedules               uploaded schedules;  POST {name, data, title, sheet, save}
+  DELETE /api/stores/schedules/<id>
+  GET  /api/stores/schedules/<id>/report?month=&allowance=        the requirement
+  GET  /api/stores/schedules/<id>/report.xlsx?month=&allowance=   the same as Excel
+  GET  /api/stores/master?q=&kind=         master data: every part / raw material with stock now, in / out
+  POST /api/stores/master                  {part_no, name, kind, unit, ...} add an item
+  PUT  /api/stores/master/<key>            change name, kind, unit, raw material, spec, cut, kg/pc, supplier, min stock, note
+  GET  /api/stores/master.xlsx?kind=       the master as Excel
+"""
+import re
+import urllib.parse
+
+from . import Response, route, service
+from ..http import ApiError
+
+
+def _err(fn, *a):
+    try:
+        return fn(*a)
+    except ValueError as e:
+        raise ApiError(str(e))
+    except LookupError as e:
+        raise ApiError(str(e), 404)
+
+
+@route("GET", r"/api/meta")
+def meta(req):
+    d = service.data_status()
+    return dict(suggestions=service.suggestions(), allowance_pct=d["allowance_pct"],
+                bom_main_parts=d["bom_main_parts"], cutting=d["cutting"], opening=d["opening"])
+
+
+@route("GET", r"/api/moves")
+def moves(req):
+    return service.moves(req.arg("kind"), req.arg("q"), req.arg("from"), req.arg("to"), req.flag("removed"))
+
+
+@route("POST", r"/api/moves")
+def add_move(req):
+    return _err(service.add_move, req.json or {})
+
+
+@route("PUT", r"/api/moves/(?P<id>\d+)")
+def update_move(req):
+    return _err(service.update_move, int(req.params["id"]), req.json or {})
+
+
+@route("POST", r"/api/moves/(?P<id>\d+)/remove")
+def remove_move(req):
+    return _err(service.set_removed, int(req.params["id"]), True)
+
+
+@route("POST", r"/api/moves/(?P<id>\d+)/restore")
+def restore_move(req):
+    return _err(service.set_removed, int(req.params["id"]), False)
+
+
+@route("GET", r"/api/stock")
+def stock(req):
+    return service.stock(req.arg("q"))
+
+
+@route("GET", r"/api/item")
+def item(req):
+    return _err(service.item_history, req.arg("key"))
+
+
+@route("POST", r"/api/count")
+def count(req):
+    return _err(service.count_item, req.json or {})
+
+
+@route("GET", r"/api/data")
+def data(req):
+    return service.data_status()
+
+
+@route("POST", r"/api/load/opening")
+def load_opening(req):
+    return _err(service.load_opening, req.json or {})
+
+
+@route("POST", r"/api/load/bom")
+def load_bom(req):
+    return _err(service.load_bom, req.json or {})
+
+
+@route("POST", r"/api/load/cutting")
+def load_cutting(req):
+    return _err(service.load_cutting, req.json or {})
+
+
+@route("PUT", r"/api/rm")
+def set_rm(req):
+    return _err(service.set_rm, req.json or {})
+
+
+@route("PUT", r"/api/settings")
+def settings(req):
+    return _err(service.set_allowance, req.json or {})
+
+
+@route("PUT", r"/api/bom/(?P<id>\d+)")
+def bom_line(req):
+    return _err(service.set_bom_line, int(req.params["id"]), req.json or {})
+
+
+@route("GET", r"/api/schedules")
+def schedules(req):
+    return service.schedules()
+
+
+@route("POST", r"/api/schedules")
+def add_schedule(req):
+    return _err(service.add_schedule, req.json or {})
+
+
+@route("DELETE", r"/api/schedules/(?P<id>\d+)")
+def delete_schedule(req):
+    return _err(service.delete_schedule, int(req.params["id"]))
+
+
+@route("GET", r"/api/schedules/(?P<id>\d+)/report")
+def report(req):
+    return _err(service.report, int(req.params["id"]), req.arg("month") or None, req.arg("allowance") or None)
+
+
+@route("GET", r"/api/schedules/(?P<id>\d+)/report\.xlsx")
+def report_xlsx(req):
+    data, name = _err(service.report_xlsx, int(req.params["id"]), req.arg("month") or None, req.arg("allowance") or None)
+    safe = re.sub(r"[^A-Za-z0-9 ._-]", "", name)
+    return Response(data, 200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    {"Content-Disposition": f'attachment; filename="{safe}"; filename*=UTF-8\'\'{urllib.parse.quote(name)}'})
+
+
+@route("GET", r"/api/master")
+def master(req):
+    return service.master(req.arg("q"), req.arg("kind"))
+
+
+@route("POST", r"/api/master")
+def add_item(req):
+    return _err(service.add_item, req.json or {})
+
+
+@route("PUT", r"/api/master/(?P<key>[^/]+)")
+def update_item(req):
+    return _err(service.update_item, urllib.parse.unquote(req.params["key"]), req.json or {})
+
+
+@route("GET", r"/api/master\.xlsx")
+def master_xlsx(req):
+    data, name = service.master_xlsx(req.arg("kind"))
+    return Response(data, 200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    {"Content-Disposition": f'attachment; filename="{name}"'})

@@ -6,7 +6,7 @@
 (function () {
     const path = location.pathname;
     const here = path.startsWith('/supp') ? 'supp' : path.startsWith('/chep') ? 'chep' : path.startsWith('/dqms') ? 'dqms'
-        : path.startsWith('/grin') ? 'grin' : path.startsWith('/pocheck') ? 'pocheck' : path.startsWith('/drinv') ? 'drinv' : path.startsWith('/drs') ? 'drs' : path.startsWith('/dc/') ? 'dc' : path.startsWith('/ssew') ? 'ssew' : path.startsWith('/fixtures') ? 'fixtures' : path.startsWith('/pay') ? 'pay' : path.startsWith('/admin') ? 'admin' : 'hub';
+        : path.startsWith('/grin') ? 'grin' : path.startsWith('/pocheck') ? 'pocheck' : path.startsWith('/drinv') ? 'drinv' : path.startsWith('/drs') ? 'drs' : path.startsWith('/dc/') ? 'dc' : path.startsWith('/ssew') ? 'ssew' : path.startsWith('/fixtures') ? 'fixtures' : path.startsWith('/stores') ? 'stores' : path.startsWith('/production') ? 'production' : path.startsWith('/pay') ? 'pay' : path.startsWith('/admin') ? 'admin' : 'hub';
     const ME = window.HUB_USER || { access: null, admin: false, user: '' };
     const can = k => !ME.access || ME.access.includes(k);
     const ic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -27,6 +27,8 @@
         ['dc', '/dc/', 'DC (Delivery challan)', '#7c3aed', ic('<rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 4v4h-7"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="18.5" r="2"/>')],
         ['ssew', '/ssew/', 'Shirdi Sai', '#be185d', ic('<path d="M3 21h18"/><path d="M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/><line x1="9" y1="10" x2="15" y2="10"/>')],
         ['fixtures', '/fixtures/', 'Fixtures', '#0f766e', ic('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>')],
+        ['production', '/production/', 'Production', '#0f766e', ic('<path d="M2 20h20"/><path d="M4 20V10l5 3V10l5 3V6l6 4v10"/>')],
+        ['stores', '/stores/', 'Stores', '#b91c1c', ic('<path d="M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><rect x="7" y="12" width="4" height="4"/><rect x="13" y="12" width="4" height="4"/><line x1="3" y1="9" x2="21" y2="9"/>')],
         ['masters', '/#masters', 'Masters', '#334155', ic('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>'), 'masters'],
         ['admin', '/admin/', 'Admin', '#9f1239', ic('<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><circle cx="12" cy="11" r="3"/>')],
     ].filter(a => a[0] === 'admin' ? (ME.admin && ME.login) : a[0] === 'fixtures' ? can('fixtures') || can('fxmd') : can(a[0]));

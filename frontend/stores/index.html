@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sri Durga Engg Works — Stores</title>
+    <link rel="icon" href="/assets/favicon.svg?v=6c193ce56a">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/01-base.css?v=f8b5c04ddc">
+    <link rel="stylesheet" href="css/03-tables.css?v=87ae9dd04c">
+    <link rel="stylesheet" href="css/06-modals.css?v=c0a84168c5">
+    <link rel="stylesheet" href="css/20-supp.css?v=b6e44d777c">
+    <link rel="stylesheet" href="css/60-stores.css?v=af750ac602">
+    <link rel="stylesheet" href="/css/hub.css?v=2e35a18c43">
+    <script src="/js/hubbar.js?v=8cb8da58ee"></script>
+</head>
+
+<body>
+    <div class="app-container">
+        <header class="navbar">
+            <div class="nav-brand">
+                <img class="brand-logo" src="/assets/sdew-logo.jpg?v=3908bac85d" alt="Sri Durga Engg. Works" width="189" height="40">
+                <span class="brand-divider" aria-hidden="true"></span>
+                <span class="brand-subtitle">Stores</span>
+            </div>
+            <nav class="nav-links">
+                <button class="nav-btn active" id="nav-entry-btn" onclick="switchView('entry')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    Daily entry
+                </button>
+                <button class="nav-btn" id="nav-stock-btn" onclick="switchView('stock')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                    Stock in stores <span class="badge secondary" id="stock-n">0</span>
+                </button>
+                <button class="nav-btn" id="nav-master-btn" onclick="switchView('master')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                    Master data <span class="badge secondary" id="master-n">0</span>
+                </button>
+                <button class="nav-btn" id="nav-register-btn" onclick="switchView('register')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+                    Register
+                </button>
+                <button class="nav-btn" id="nav-schedule-btn" onclick="switchView('schedule')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    Schedule report
+                </button>
+                <button class="nav-btn" id="nav-data-btn" onclick="switchView('data')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                    BOM &amp; data
+                </button>
+            </nav>
+        </header>
+
+        <!-- ============ DAILY ENTRY ============ -->
+        <section class="view-section active" id="entry-view">
+            <div class="section-header">
+                <div>
+                    <h2>Daily entry</h2>
+                    <p class="section-desc">Enter every part that comes into stores (from which supplier) and every part given out for production (to whom, date and time). Stock in stores is worked out from these.</p>
+                </div>
+            </div>
+            <div class="st-two">
+                <div class="card st-in">
+                    <h3 class="card-title">Came in</h3>
+                    <div class="form-grid-2">
+                        <div class="form-group"><label>Date <span class="required">*</span></label><input type="date" id="in-mdate"></div>
+                        <div class="form-group"><label>Time</label><input type="time" id="in-mtime"></div>
+                    </div>
+                    <div class="form-group"><label>Part (part number and / or name) <span class="required">*</span></label>
+                        <input type="text" id="in-item" list="dl-items" placeholder="e.g. 4249284M01 BOSS SUCTION" oninput="showStock('in')"><small class="st-now" id="in-now"></small></div>
+                    <div class="st-units">
+                        <div class="form-group"><label>Nos</label><input type="number" min="0" step="any" id="in-nos"></div>
+                        <div class="form-group"><label>Kgs</label><input type="number" min="0" step="any" id="in-kgs"></div>
+                        <div class="form-group"><label>Mtrs</label><input type="number" min="0" step="any" id="in-mtrs"></div>
+                    </div>
+                    <div class="form-group"><label>From (supplier) <span class="required">*</span></label><input type="text" id="in-party" list="dl-suppliers"></div>
+                    <div class="form-grid-2">
+                        <div class="form-group"><label>Bill / DC no</label><input type="text" id="in-ref"></div>
+                        <div class="form-group"><label>Note</label><input type="text" id="in-note"></div>
+                    </div>
+                    <button class="btn btn-primary" id="in-save" onclick="saveMove('in')">Save came in</button>
+                </div>
+                <div class="card st-out">
+                    <h3 class="card-title">Given out for production</h3>
+                    <div class="form-grid-2">
+                        <div class="form-group"><label>Date <span class="required">*</span></label><input type="date" id="out-mdate"></div>
+                        <div class="form-group"><label>Time <span class="required">*</span></label><input type="time" id="out-mtime"></div>
+                    </div>
+                    <div class="form-group"><label>Part (part number and / or name) <span class="required">*</span></label>
+                        <input type="text" id="out-item" list="dl-items" oninput="showStock('out')"><small class="st-now" id="out-now"></small></div>
+                    <div class="st-units">
+                        <div class="form-group"><label>Nos</label><input type="number" min="0" step="any" id="out-nos"></div>
+                        <div class="form-group"><label>Kgs</label><input type="number" min="0" step="any" id="out-kgs"></div>
+                        <div class="form-group"><label>Mtrs</label><input type="number" min="0" step="any" id="out-mtrs"></div>
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="form-group"><label>Given to (name) <span class="required">*</span></label><input type="text" id="out-party" list="dl-people"></div>
+                        <div class="form-group"><label>Department</label><input type="text" id="out-dept" list="dl-depts"></div>
+                    </div>
+                    <div class="form-group"><label>Note (e.g. for which main part)</label><input type="text" id="out-note"></div>
+                    <button class="btn btn-primary" id="out-save" onclick="saveMove('out')">Save given out</button>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header-flex"><h3 class="card-title">Entered today</h3><span class="hint no-margin" id="today-sum"></span></div>
+                <div class="table-wrapper"><table class="data-table compact" id="today-table"></table></div>
+            </div>
+        </section>
+
+        <!-- ============ STOCK ============ -->
+        <section class="view-section" id="stock-view">
+            <div class="section-header">
+                <div>
+                    <h2>Stock in stores</h2>
+                    <p class="section-desc">Opening stock + came in + shelf counts − given out, per part. Click a part to see every entry. Count a part on the shelf to correct it.</p>
+                </div>
+                <div class="header-actions">
+                    <input type="text" class="search-box" id="stock-q" placeholder="Search part" oninput="debounced(loadStock, 250)">
+                    <button class="btn btn-outline" onclick="openCount('')">Count a part</button>
+                </div>
+            </div>
+            <div class="card">
+                <div class="table-wrapper"><table class="data-table compact" id="stock-table"></table></div>
+                <p class="hint" id="stock-foot"></p>
+            </div>
+        </section>
+
+        <!-- ============ MASTER ============ -->
+        <section class="view-section" id="master-view">
+            <div class="section-header">
+                <div>
+                    <h2>Master data</h2>
+                    <p class="section-desc">Every part and raw material from the data SDEW gave (BOM 2026-27, DBR child-parts sheet, cutting details, sheet parts, shop names, opening stock), with what stores holds now. Stock changes by itself with every came in / given out; a part typed in an entry that is not here joins as New.</p>
+                </div>
+                <div class="header-actions">
+                    <input type="text" class="search-box" id="ms-q" placeholder="Search part, name, shop name, raw material" oninput="debounced(loadMaster, 250)">
+                    <button class="btn btn-outline" onclick="openMasterEdit(null)">+ Add item</button>
+                    <button class="btn btn-primary" id="ms-xlsx" onclick="downloadFile('/api/stores/master.xlsx?kind=' + encodeURIComponent(MS.kind), $('ms-xlsx'), 'Stores master.xlsx')">Download Excel</button>
+                </div>
+            </div>
+            <div class="st-chips" id="ms-kinds"></div>
+            <div class="card">
+                <div class="table-wrapper"><table class="data-table compact" id="ms-table"></table></div>
+                <p class="hint" id="ms-foot"></p>
+            </div>
+        </section>
+
+        <!-- ============ REGISTER ============ -->
+        <section class="view-section" id="register-view">
+            <div class="section-header">
+                <div>
+                    <h2>Register</h2>
+                    <p class="section-desc">Every entry, newest first. Change or remove an entry here (removed entries are kept and can be put back).</p>
+                </div>
+            </div>
+            <div class="card">
+                <div class="st-filters">
+                    <select id="rg-kind" onchange="loadRegister()"><option value="">All entries</option><option value="IN">Came in</option><option value="OUT">Given out</option><option value="OPEN">Opening stock</option><option value="COUNT">Counts</option></select>
+                    <label>From <input type="date" id="rg-from" onchange="loadRegister()"></label>
+                    <label>To <input type="date" id="rg-to" onchange="loadRegister()"></label>
+                    <input type="text" class="search-box" id="rg-q" placeholder="Search part, supplier, person, bill no" oninput="debounced(loadRegister, 250)">
+                    <label><input type="checkbox" id="rg-removed" onchange="loadRegister()"> Removed</label>
+                </div>
+                <div class="table-wrapper"><table class="data-table compact" id="rg-table"></table></div>
+                <p class="hint" id="rg-foot"></p>
+            </div>
+        </section>
+
+        <!-- ============ SCHEDULE REPORT ============ -->
+        <section class="view-section" id="schedule-view">
+            <div class="section-header">
+                <div>
+                    <h2>Schedule report</h2>
+                    <p class="section-desc">Upload TAFE's schedule. For the month you choose, the BOM gives every child part needed; what stores holds is taken off; the rest is still required, with the raw material to buy for it. Download it as Excel.</p>
+                </div>
+            </div>
+            <div class="card">
+                <h3 class="card-title">Upload a schedule</h3>
+                <div class="st-filters">
+                    <input type="file" id="sc-file" accept=".xlsx,.xlsm" onchange="SC.check=null;$('sc-check').innerHTML=''">
+                    <input type="text" id="sc-title" placeholder="Name (e.g. DBR Dec'26 - Feb'27)">
+                    <select id="sc-sheet" style="display:none"></select>
+                    <button class="btn btn-outline" onclick="uploadSchedule(false)">Check</button>
+                    <button class="btn btn-primary" id="sc-save" disabled onclick="uploadSchedule(true)">Save schedule</button>
+                </div>
+                <div id="sc-check"></div>
+            </div>
+            <div class="card">
+                <h3 class="card-title">Schedules</h3>
+                <div class="table-wrapper"><table class="data-table compact" id="sc-table"></table></div>
+            </div>
+            <div id="rep" style="display:none">
+                <div class="card">
+                    <div class="st-filters">
+                        <b id="rep-title"></b>
+                        <label>Month <select id="rep-month" onchange="loadReport()"></select></label>
+                        <label>Cutting allowance % <input type="number" id="rep-allow" min="0" max="50" step="0.5" style="width:5rem" onchange="loadReport()"></label>
+                        <span class="st-grow"></span>
+                        <button class="btn btn-primary" id="rep-xlsx" onclick="downloadReport()">Download Excel</button>
+                    </div>
+                    <div class="st-stats" id="rep-stats"></div>
+                </div>
+                <div class="st-chips" id="rep-tabs"></div>
+                <div class="card"><div class="table-wrapper"><table class="data-table compact" id="rep-table"></table></div></div>
+            </div>
+        </section>
+
+        <!-- ============ DATA ============ -->
+        <section class="view-section" id="data-view">
+            <div class="section-header">
+                <div>
+                    <h2>BOM &amp; data</h2>
+                    <p class="section-desc">Load once (and again when the files change): the opening stock, BOM 2026-27 with the DBR child-parts sheet, and the cutting details. They are kept in the hub's database only.</p>
+                </div>
+            </div>
+            <div class="st-stats" id="data-stats"></div>
+            <div class="st-three">
+                <div class="card">
+                    <h3 class="card-title">1. Opening stock</h3>
+                    <p class="hint">Excel with Part no, Name and a count column (New count / Count / Qty / Nos; Kgs, Mtrs if any). Loading again replaces the earlier opening stock.</p>
+                    <input type="file" id="op-file" accept=".xlsx,.xlsm">
+                    <div class="form-group"><label>Stock as on</label><input type="date" id="op-date"></div>
+                    <div class="btn-row"><button class="btn btn-outline" onclick="loadOpening(false)">Check</button><button class="btn btn-primary" id="op-save" disabled onclick="loadOpening(true)">Load opening stock</button></div>
+                    <div id="op-check"></div>
+                </div>
+                <div class="card">
+                    <h3 class="card-title">2. BOM 2026-27 + child-parts sheet</h3>
+                    <p class="hint">What each main part is made of. The BOM file is large (drawings): load it on the SDEW PC, it takes up to a minute.</p>
+                    <div class="form-group"><label>BOM 2026-27 (BILL OF MATERIALS MASTER LIST)</label><input type="file" id="bom-file" accept=".xlsx,.xlsm"></div>
+                    <div class="form-group"><label>DBR child-parts sheet (optional)</label><input type="file" id="cp-file" accept=".xlsx,.xlsm"></div>
+                    <div class="btn-row"><button class="btn btn-outline" onclick="loadBom(false)">Check</button><button class="btn btn-primary" id="bom-save" disabled onclick="loadBom(true)">Load BOM</button></div>
+                    <div id="bom-check"></div>
+                </div>
+                <div class="card">
+                    <h3 class="card-title">3. Cutting details</h3>
+                    <p class="hint">CUTTING_DETAILS.xlsx: the bar / tube each child part is cut from and its cutting length (sheets BLACK BAR, BRIGHT BAR, FORGING, PIPES).</p>
+                    <input type="file" id="cut-file" accept=".xlsx,.xlsm">
+                    <div class="btn-row" style="margin-top:.6rem"><button class="btn btn-outline" onclick="loadCutting(false)">Check</button><button class="btn btn-primary" id="cut-save" disabled onclick="loadCutting(true)">Load cutting details</button></div>
+                    <div id="cut-check"></div>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header-flex"><h3 class="card-title">Raw material sizes</h3>
+                    <label class="hint no-margin">Cutting allowance % <input type="number" id="allow" min="0" max="50" step="0.5" style="width:5rem" onchange="saveAllowance()"></label></div>
+                <p class="hint">The length each size is bought in (used for "lengths to buy"). Change it where SDEW buys another length.</p>
+                <div class="table-wrapper"><table class="data-table compact" id="rm-table"></table></div>
+            </div>
+        </section>
+    </div>
+
+    <!-- item history -->
+    <div class="modal-backdrop" id="item-modal">
+        <div class="modal-card wide">
+            <div class="modal-header"><h3 id="it-title">Part</h3><button class="close-btn" onclick="closeModal('item-modal')">&times;</button></div>
+            <div class="st-stats" id="it-stats"></div>
+            <div id="it-sup"></div>
+            <div class="table-wrapper"><table class="data-table compact" id="it-table"></table></div>
+        </div>
+    </div>
+
+    <!-- count -->
+    <div class="modal-backdrop" id="count-modal">
+        <div class="modal-card">
+            <div class="modal-header"><h3>Count a part on the shelf</h3><button class="close-btn" onclick="closeModal('count-modal')">&times;</button></div>
+            <div class="form-group"><label>Part</label><input type="text" id="ct-item" list="dl-items" oninput="showStock('ct')"><small class="st-now" id="ct-now"></small></div>
+            <div class="st-units">
+                <div class="form-group"><label>Counted Nos</label><input type="number" min="0" step="any" id="ct-nos"></div>
+                <div class="form-group"><label>Counted Kgs</label><input type="number" min="0" step="any" id="ct-kgs"></div>
+                <div class="form-group"><label>Counted Mtrs</label><input type="number" min="0" step="any" id="ct-mtrs"></div>
+            </div>
+            <div class="form-grid-2">
+                <div class="form-group"><label>Date</label><input type="date" id="ct-mdate"></div>
+                <div class="form-group"><label>Note</label><input type="text" id="ct-note"></div>
+            </div>
+            <p class="hint">The counted figure replaces what the book shows; the difference is kept in the register as a count.</p>
+            <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('count-modal')">Cancel</button><button class="btn btn-primary" onclick="saveCount()">Save count</button></div>
+        </div>
+    </div>
+
+    <!-- edit entry -->
+    <div class="modal-backdrop" id="edit-modal">
+        <div class="modal-card">
+            <div class="modal-header"><h3 id="ed-title">Change entry</h3><button class="close-btn" onclick="closeModal('edit-modal')">&times;</button></div>
+            <div class="form-grid-2">
+                <div class="form-group"><label>Date</label><input type="date" id="ed-mdate"></div>
+                <div class="form-group"><label>Time</label><input type="time" id="ed-mtime"></div>
+            </div>
+            <div class="form-group"><label>Part</label><input type="text" id="ed-item" list="dl-items"></div>
+            <div class="st-units">
+                <div class="form-group"><label>Nos</label><input type="number" min="0" step="any" id="ed-nos"></div>
+                <div class="form-group"><label>Kgs</label><input type="number" min="0" step="any" id="ed-kgs"></div>
+                <div class="form-group"><label>Mtrs</label><input type="number" min="0" step="any" id="ed-mtrs"></div>
+            </div>
+            <div class="form-grid-2">
+                <div class="form-group"><label id="ed-party-l">From / to</label><input type="text" id="ed-party"></div>
+                <div class="form-group"><label>Department</label><input type="text" id="ed-dept" list="dl-depts"></div>
+            </div>
+            <div class="form-grid-2">
+                <div class="form-group"><label>Bill / DC no</label><input type="text" id="ed-ref"></div>
+                <div class="form-group"><label>Note</label><input type="text" id="ed-note"></div>
+            </div>
+            <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('edit-modal')">Cancel</button><button class="btn btn-primary" onclick="saveEdit()">Save</button></div>
+        </div>
+    </div>
+
+    <!-- master item -->
+    <div class="modal-backdrop" id="ms-modal">
+        <div class="modal-card">
+            <div class="modal-header"><h3 id="ms-title">Master item</h3><button class="close-btn" onclick="closeModal('ms-modal')">&times;</button></div>
+            <div class="form-grid-2">
+                <div class="form-group"><label>Part no</label><input type="text" id="ms-part_no"></div>
+                <div class="form-group"><label>Name</label><input type="text" id="ms-name"></div>
+            </div>
+            <div class="form-grid-2">
+                <div class="form-group"><label>Kind</label><select id="ms-kind"><option value="MAIN">Main part</option><option value="CHILD">Child part (made)</option><option value="BOUGHT">Bought out</option><option value="RAW">Raw material</option><option value="OTHER">Other part</option><option value="NEW">New (from an entry)</option></select></div>
+                <div class="form-group"><label>Unit</label><select id="ms-unit"><option>Nos</option><option>Kgs</option><option>Mtrs</option></select></div>
+            </div>
+            <div class="form-grid-2">
+                <div class="form-group"><label>Raw material</label><input type="text" id="ms-raw_material"></div>
+                <div class="form-group"><label>Grade / spec</label><input type="text" id="ms-spec"></div>
+            </div>
+            <div class="form-grid-2">
+                <div class="form-group"><label>Cut length (mm)</label><input type="number" step="any" min="0" id="ms-cut_mm"></div>
+                <div class="form-group"><label>Kg per piece</label><input type="number" step="any" min="0" id="ms-kg_pp"></div>
+            </div>
+            <div class="form-grid-2">
+                <div class="form-group"><label>Supplier</label><input type="text" id="ms-supplier" list="dl-suppliers"></div>
+                <div class="form-group"><label>Minimum stock (warns below)</label><input type="number" step="any" min="0" id="ms-min_stock"></div>
+            </div>
+            <div class="form-group"><label>Shop names</label><input type="text" id="ms-other_names"></div>
+            <div class="form-group"><label>Note</label><input type="text" id="ms-note"></div>
+            <p class="hint" id="ms-hint"></p>
+            <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('ms-modal')">Cancel</button><button class="btn btn-primary" onclick="saveMaster()">Save</button></div>
+        </div>
+    </div>
+
+    <div class="modal-backdrop" id="confirm-modal">
+        <div class="modal-card confirm-modal-card">
+            <div class="confirm-modal-icon">!</div>
+            <h3 id="confirm-title">Are you sure?</h3>
+            <p id="confirm-text"></p>
+            <div class="confirm-modal-actions">
+                <button class="btn btn-outline" onclick="closeConfirm(false)">No</button>
+                <button class="btn btn-danger" onclick="closeConfirm(true)">Yes</button>
+            </div>
+        </div>
+    </div>
+    <div id="toast-container"></div>
+    <datalist id="dl-items"></datalist><datalist id="dl-suppliers"></datalist><datalist id="dl-people"></datalist><datalist id="dl-depts"></datalist>
+
+    <script src="js/core/utils.js?v=4b2461e1a2"></script>
+    <script src="js/main.js?v=68b36e7474"></script>
+</body>
+
+</html>

@@ -26,3 +26,5 @@ from ..drs import handlers as _drs  # noqa: F401
 from ..dc import handlers as _dc  # noqa: F401
 from ..ssew import handlers as _ssew  # noqa: F401
 from ..fixtures import handlers as _fixtures  # noqa: F401
+from ..stores import handlers as _stores  # noqa: F401  (Stores app, added 16 Dec 2026)
+from ..production import handlers as _production  # noqa: F401  (Production app, added 17 Dec 2026)

@@ -1,0 +1,32 @@
+/* Stores page (on top of the shared module styles) */
+.st-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.st-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+@media (max-width: 1000px) { .st-two, .st-three { grid-template-columns: 1fr; } }
+.st-in { border-top: 4px solid #15803d; }
+.st-out { border-top: 4px solid #b91c1c; }
+.st-units { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; }
+.st-now { color: #1e3a5f; font-weight: 600; font-size: .8rem; min-height: 1rem; }
+.st-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: .8rem; }
+.st-filters label { font-size: .82rem; color: #475569; display: flex; align-items: center; gap: .35rem; }
+.st-filters select, .st-filters input[type=date] { padding: .4rem .55rem; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: .85rem; }
+.st-grow { flex: 1; }
+.st-k { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .72rem; font-weight: 600; white-space: nowrap; }
+.st-k.in { background: #dcfce7; color: #166534; }
+.st-k.out { background: #fee2e2; color: #991b1b; }
+.st-k.open { background: #e0f2fe; color: #075985; }
+.st-k.count { background: #fef3c7; color: #92400e; }
+.st-removed td { color: #94a3b8; text-decoration: line-through; }
+.st-removed td:last-child { text-decoration: none; }
+.st-neg td { background: #fff1f2; }
+.st-red { color: #b91c1c; }
+.st-stats { display: flex; flex-wrap: wrap; gap: .6rem; margin: .2rem 0 1rem; }
+.st-stat { flex: 1; min-width: 150px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: .55rem .8rem; }
+.st-stat small { display: block; color: #64748b; font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; }
+.st-stat b { font-size: 1rem; }
+.st-stat.hot { border-color: #f59e0b; background: #fffbeb; }
+.st-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .6rem; }
+.st-chip { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: .3rem .8rem; font: inherit; font-size: .82rem; cursor: pointer; }
+.st-chip.on { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.st-in input[type=time], .st-out input[type=time], .modal-card input[type=time] { padding: .55rem .7rem; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: .9rem; }
+.st-clip { max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ms-table td { vertical-align: middle; }

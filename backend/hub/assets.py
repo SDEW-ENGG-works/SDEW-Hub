@@ -13,6 +13,8 @@ from . import config
 
 _TAG = re.compile(r'((?:href|src)="(/?(?:css|js|assets)/[^"?]+))(?:\?v=[^"]*)?"')
 PAGES = ("", "supp", "chep", "dqms", "grin", "pay", "pocheck", "drinv", "drs", "dc", "ssew", "fixtures", "admin")
+PAGES = PAGES + ("stores",)                    # Stores app (added 16 Dec 2026)
+PAGES = PAGES + ("production",)                # Production app (added 17 Dec 2026)
 
 
 def fingerprint(base, rel_path):
