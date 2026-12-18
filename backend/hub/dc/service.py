@@ -283,6 +283,11 @@ def get(dc_id):
 def listing(q="", limit=300):
     """The hub's DCs and, below them, the DCs pulled from Tally (read-only), newest first."""
     ensure()
+    try:
+        from . import tally
+        tally.template()          # one-time ledger fix: DCs sent without the item ledger show as "Changed"
+    except Exception:  # noqa: BLE001
+        pass
     like = f"%{(q or '').strip()}%"
     hub = [_row(r) for r in rows(
         "SELECT * FROM dc_notes WHERE (? = '%%' OR CAST(dc_no AS TEXT) LIKE ? OR party LIKE ? OR lines LIKE ? "

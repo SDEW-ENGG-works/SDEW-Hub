@@ -57,9 +57,35 @@ def pull_save(text, d1, d2):
 
 
 # ------------------------------------------------------------------ 2. the template (one real DC from Tally)
+LEDGER_FIX_KEY = "dc_tally_ledger_fix"
+
+
+def _job_ledger():
+    """The ledger the items of a DC are booked to when the learned format has none: the office's own
+    'JOB WORK - OUTSIDE' (any Tally ledger named like it)."""
+    try:
+        r = one("SELECT name FROM gp_tally_ledgers WHERE UPPER(REPLACE(name,' ','')) LIKE 'JOBWORK%OUTSIDE%' "
+                "ORDER BY LENGTH(name) LIMIT 1")
+    except Exception:  # noqa: BLE001
+        r = None
+    return (r or {}).get("name") or "JOB WORK - OUTSIDE"
+
+
 def template():
     t = dict(DEFAULT_TEMPLATE)
-    t.update(get_setting(TEMPLATE_KEY) or {})
+    saved = get_setting(TEMPLATE_KEY) or {}
+    t.update(saved)
+    if saved and not t.get("ledger"):
+        # 18 Dec: DCs went to Tally without the item's ledger line (JOB WORK - OUTSIDE under the item), because the
+        # format copied from Tally had none. Fill it in, and once mark the DCs already sent as changed so they
+        # are sent again (Alter) with the ledger.
+        t["ledger"] = _job_ledger()
+        set_setting(TEMPLATE_KEY, dict(saved, ledger=t["ledger"]))
+        if not get_setting(LEDGER_FIX_KEY):
+            get_db().execute("UPDATE dc_notes SET tally_status='changed' WHERE tally_status='sent' AND status<>'cancelled'")
+            get_db().commit()
+            set_setting(LEDGER_FIX_KEY, dict(ledger=t["ledger"]))
+            log("dc", "DC ledger fixed", f"items booked to {t['ledger']}; DCs already in Tally marked to send again")
     return t
 
 
@@ -97,7 +123,7 @@ def learn_template(text):
     ledgers, godowns, by_item = Counter(), Counter(), {}
     for _, _, _, v in vs:
         for b in re.findall(r"<ALLINVENTORYENTRIES\.LIST>(.*?)</ALLINVENTORYENTRIES\.LIST>", v, re.S):
-            for led in re.findall(r"<ACCOUNTINGALLOCATIONS\.LIST>.*?<LEDGERNAME>(.*?)</LEDGERNAME>", b, re.S):
+            for led in re.findall(r"<ACCOUNTINGALLOCATIONS\.LIST\b[^>]*>.*?<LEDGERNAME>(.*?)</LEDGERNAME>", b, re.S):
                 ledgers[html.unescape(led).strip()] += 1
             g = _t(b, "GODOWNNAME")
             if g:
@@ -106,6 +132,12 @@ def learn_template(text):
     vdate, vno, attrs, v = vs[-1]
     head = re.sub(r"<ALLINVENTORYENTRIES\.LIST>.*?</ALLINVENTORYENTRIES\.LIST>", "", v, flags=re.S)
     pname = _t(head, "PARTYLEDGERNAME")
+    if not ledgers:
+        # no item allocation in the sample: the voucher's own sales ledger (the non-party ledger entry) is the one
+        for b in re.findall(r"<(?:ALL)?LEDGERENTRIES\.LIST\b[^>]*>(.*?)</(?:ALL)?LEDGERENTRIES\.LIST>", head, re.S):
+            led = _t(b, "LEDGERNAME")
+            if led and led != pname and "<ISPARTYLEDGER>Yes</ISPARTYLEDGER>" not in b:
+                ledgers[led] += 1
     party_entry = any(_t(b, "LEDGERNAME") == pname or "<ISPARTYLEDGER>Yes</ISPARTYLEDGER>" in b for b in
                       re.findall(r"<(?:ALL)?LEDGERENTRIES\.LIST>(.*?)</(?:ALL)?LEDGERENTRIES\.LIST>", head, re.S))
     t = dict(vtype=_t(head, "VOUCHERTYPENAME") or "Delivery Note",
