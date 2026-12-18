@@ -12,7 +12,7 @@ import json
 import re
 from datetime import datetime
 
-from ..db import get_db, log, one, rows
+from ..db import get_db, get_setting, log, one, rows, set_setting
 
 COLS = ("item", "party", "unit", "rate", "hsn", "descr")
 # header words in an imported sheet -> our column
@@ -52,7 +52,18 @@ def count():
     return (r or {}).get("n") or 0
 
 
+AUTOFILL_KEY = "dc_items_autofilled"
+
+
 def listing():
+    # first open of an empty master: copy in the items already used on past DCs (Tally + hub) by itself, once
+    # (the flag stops a master the office emptied on purpose from refilling)
+    if not count() and not get_setting(AUTOFILL_KEY):
+        try:
+            r = from_history()
+            set_setting(AUTOFILL_KEY, dict(at=_now(), added=r["added"]))
+        except Exception:  # noqa: BLE001
+            pass
     used = {}
     for r in rows("SELECT l.item, MAX(d.vdate) AS last, COUNT(*) AS n FROM tally_dc_lines l "
                   "JOIN tally_dc d ON d.vkey=l.vkey GROUP BY l.item"):
