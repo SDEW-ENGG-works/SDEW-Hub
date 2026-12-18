@@ -139,6 +139,7 @@ def _seed(con):
         n = build_master(con, _extra(con))
         mark("master", dict(items=n, hash=h, at=_now()))
         print(f"[Stores] master data built: {n} items")
+    _removed_lines(con)
     _approved_cuts(con)
 
 
@@ -495,8 +496,11 @@ def _save_rms(con, sizes):
 def _save_bom(con, lines, user=None):
     kept = {(r["main"], r["code"] or "", r["rm_written"] or ""): dict(r)
             for r in con.execute("SELECT * FROM st_bom WHERE edited=1").fetchall()}
+    from . import removed_lines
     rows_ = []
     for ln in lines:
+        if removed_lines.is_removed(ln):      # a line SDEW asked to leave out (removed_lines.py)
+            continue
         e = kept.get((ln["main_part_no"], ln["code"] or "", ln["rm_written"] or ""))
         kg, cut, kg_from, edited = ln["kg_per_piece"], ln["cut_mm"], ln["kg_from"], 0
         if e:
@@ -515,6 +519,18 @@ def _save_bom(con, lines, user=None):
     _save_rms(con, [(ln["rm_name"], ln["rm_kind"], ln.get("_kgm")) for ln in lines])
     con.commit()
     _approved_cuts(con)
+
+
+def _removed_lines(con):
+    """BOM lines SDEW asked to leave out (removed_lines.py), deleted if a BOM loaded before still has them."""
+    from . import removed_lines
+    try:
+        n = removed_lines.apply(con, log)
+        if n:
+            print(f"[Stores] removed {n} BOM line(s) SDEW asked to leave out")
+    except Exception:  # noqa: BLE001 - never stop the app over it
+        import traceback
+        traceback.print_exc()
 
 
 def _approved_cuts(con):

@@ -221,3 +221,7 @@ The Production page now follows the month's order of work as numbered steps: **1
 ## Approved pipe cut lengths (18-Dec-2026)
 
 The four BOM pipe lines that showed "cut length needed" now have the lengths SDEW filled in and Dinesh approved (`backend/hub/stores/approved_cuts.py`): 1826C08601 Pipe 168 mm (±1), 3226C18401 Oil pipe 464 mm, 1827C05301 Delivery pipe – spool valve 1457 mm, 1886C02801 Pipe – spool valve return line 748 mm. Each is written once onto its BOM line, as if typed in Stores › Schedule report › Needs input (so a BOM reload keeps it and a later change on the screen wins). The BOM's own pipe size is kept; for the two spool-valve pipes the sheet allows 15.88 × 2 or 16 × 2 CDS. What was done (and any earlier length) is in the hub's activity list as "Approved cut length".
+
+## BOM line removed: BREATHER under 1812P03001 (18-Dec-2026)
+
+Dinesh asked to leave out the BREATHER line of main part 1812P03001 (BOM Excel, sheet Masters, row 311: child name only, no part number, raw material or length), which showed "raw material not given" in Production › Missing data (`backend/hub/stores/removed_lines.py`). It is dropped every time the BOM is saved (seed file or an upload on BOM & data), so a later BOM Excel that still has the row does not bring it back; a copy already in the database is deleted at start. Other BREATHER lines (another main part, or ones with a part number or raw material, such as ASSY BREATHER PIPE) stay. The removal is in the hub's activity list as "BOM line removed".
