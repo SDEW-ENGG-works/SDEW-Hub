@@ -89,6 +89,24 @@
         if (!onHome) drawBar();
     }
 
+    // "Developed by Tivor" on every page (left out of prints)
+    function tivorFooter() {
+        if (document.getElementById('tivor-foot')) return;
+        const st = document.createElement('style');
+        st.textContent = `#tivor-foot{display:flex;justify-content:center;align-items:center;gap:.55rem;flex-wrap:wrap;margin:2.5rem auto 0;
+            padding:1rem 1rem 1.4rem;border-top:1px solid #e2e8f0;font:500 .78rem/1.4 Inter,system-ui,sans-serif;color:#64748b}
+            #tivor-foot a{display:inline-flex;align-items:center;gap:.45rem;color:#00030c;text-decoration:none;font-weight:600}
+            #tivor-foot img{height:18px;width:auto;opacity:.9}#tivor-foot a:hover img{opacity:1}
+            #tivor-foot .sep{color:#cbd5e1}@media print{#tivor-foot{display:none!important}}`;
+        document.head.appendChild(st);
+        const f = document.createElement('footer');
+        f.id = 'tivor-foot';
+        f.innerHTML = `<span>SDEW Hub · developed by</span><a href="https://www.tivor.us" target="_blank" rel="noopener" title="Tivor - AI systems for real operations">
+            <img src="/assets/tivor.png" alt="TIVOR"></a><span class="sep">|</span><span>AI systems for real operations</span>
+            <span class="sep">|</span><a href="https://www.tivor.us" target="_blank" rel="noopener">www.tivor.us</a><span class="sep">|</span><span>© ${new Date().getFullYear()} Tivor</span>`;
+        document.body.appendChild(f);
+    }
+
     let authInfo = null;
     function showOut() {
         if (authInfo && authInfo.login) document.querySelectorAll('#hub-out').forEach(b => { b.style.display = ''; });
@@ -104,6 +122,7 @@
             });
         }
         document.body.insertBefore(bar, document.body.firstChild);
+        tivorFooter();
         if (here === 'hub') document.body.insertBefore(home, document.body.firstChild);
         layout();
         window.addEventListener('hashchange', layout);
