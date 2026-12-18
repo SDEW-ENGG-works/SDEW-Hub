@@ -84,7 +84,7 @@ def build(as_of=None):
     from ...services.cache import cached
     from ..db import get_setting
     as_of = as_of or date.today().isoformat()
-    extra = dict(as_of=as_of, settings=load_settings(), plants=plants(), fetched=get_setting("grin.fetched"), v=3)
+    extra = dict(as_of=as_of, settings=load_settings(), plants=plants(), fetched=get_setting("grin.fetched"), v=4)
     return cached(f"grin.status.{as_of}", STATUS_TABLES, lambda: _build(as_of), extra)
 
 
@@ -106,9 +106,12 @@ def _build(as_of):
                               basic=0.0, gst_value=0.0, amount=None, amount_src="", sources=[], cancelled=0)
         return r
 
+    from .tally import sales_order_keys
+    orders_only = sales_order_keys()      # Tally Sales Orders / quotations / proformas are not invoices
+
     # 1. Tally Sales Register upload (shared with the Supplementary Bill)
     for x in rows("SELECT voucher, part, inv_date, party, order_no, qty, rate, gst, item_name FROM sales_lines"):
-        if x["party"] not in by_party:
+        if x["party"] not in by_party or inv_key(x["voucher"]) in orders_only:
             continue
         r = rec(inv_key(x["voucher"]), x["voucher"], x["inv_date"], x["party"])
         if "Sales Register" not in r["sources"]:
@@ -125,8 +128,6 @@ def _build(as_of):
     tl = defaultdict(list)
     for x in rows("SELECT * FROM gp_tally_lines ORDER BY inv_key, seq"):
         tl[x["inv_key"]].append(x)
-    from .tally import sales_order_keys
-    orders_only = sales_order_keys()
     for t in rows("SELECT * FROM gp_tally_invoices"):
         if t["party"] not in by_party or t["inv_key"] in orders_only:
             continue

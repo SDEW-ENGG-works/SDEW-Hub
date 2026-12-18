@@ -71,6 +71,9 @@ def backfill(parties):
     invs = {r["inv_key"]: dict(r, lines=[]) for r in rows(
         f"SELECT inv_key, inv_no, inv_date, party, order_no, cancelled FROM gp_tally_invoices WHERE inv_date>? "
         f"AND party IN ({','.join('?' * len(ps))})", (last,) + tuple(ps))}
+    from ...grin.services.tally import sales_order_keys
+    for k in sales_order_keys():           # Sales Orders stored as invoices by older pulls: not sales
+        invs.pop(k, None)
     keys = list(invs)
     for k in range(0, len(keys), 300):
         part = tuple(keys[k:k + 300])
