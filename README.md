@@ -217,3 +217,7 @@ The Production page now follows the month's order of work as numbered steps: **1
 
 - Several reads that do not depend on each other now go to Turso in one round trip (`db.read_many`). "Start from TAFE's R1" opens the editor in about a quarter of the time; Save, Release, the Stores stock list and the Stores entry screen are 2–7 times quicker. The editor opens as soon as the draft is made; the lists refresh behind it.
 - The PC's local copy of Turso (`HUB_LOCAL_REPLICA=1`) is now opened and synced in the background. Before, a slow or stuck sync held a lock every request needs, so the whole hub waited and even a page refresh kept loading. Now, while a sync runs, reads simply go to Turso.
+
+## Approved pipe cut lengths (18-Dec-2026)
+
+The four BOM pipe lines that showed "cut length needed" now have the lengths SDEW filled in and Dinesh approved (`backend/hub/stores/approved_cuts.py`): 1826C08601 Pipe 168 mm (±1), 3226C18401 Oil pipe 464 mm, 1827C05301 Delivery pipe – spool valve 1457 mm, 1886C02801 Pipe – spool valve return line 748 mm. Each is written once onto its BOM line, as if typed in Stores › Schedule report › Needs input (so a BOM reload keeps it and a later change on the screen wins). The BOM's own pipe size is kept; for the two spool-valve pipes the sheet allows 15.88 × 2 or 16 × 2 CDS. What was done (and any earlier length) is in the hub's activity list as "Approved cut length".

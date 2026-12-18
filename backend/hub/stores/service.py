@@ -139,6 +139,7 @@ def _seed(con):
         n = build_master(con, _extra(con))
         mark("master", dict(items=n, hash=h, at=_now()))
         print(f"[Stores] master data built: {n} items")
+    _approved_cuts(con)
 
 
 def _q(sql, args=()):
@@ -513,6 +514,18 @@ def _save_bom(con, lines, user=None):
                     rows_)
     _save_rms(con, [(ln["rm_name"], ln["rm_kind"], ln.get("_kgm")) for ln in lines])
     con.commit()
+    _approved_cuts(con)
+
+
+def _approved_cuts(con):
+    """The cut lengths SDEW filled in and approved (approved_cuts.py), each written once onto its BOM line."""
+    from . import approved_cuts
+    try:
+        for code, old, new, n in approved_cuts.apply(con, log):
+            print(f"[Stores] approved cut length {code}: {new:g} mm" + (f" (was {old})" if old else "") + f", {n} BOM line(s)")
+    except Exception:  # noqa: BLE001 - never stop the app over it
+        import traceback
+        traceback.print_exc()
 
 
 def load_bom(b):
