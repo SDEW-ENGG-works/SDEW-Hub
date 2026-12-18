@@ -724,7 +724,19 @@ async function loadProcureList() {
     loadProcure();
 }
 
-const pcParams = () => { const a = $('pc-allow').value; return a !== '' ? 'allowance=' + encodeURIComponent(a) : ''; };
+const pcParams = () => {
+    const p = new URLSearchParams();
+    if ($('pc-allow').value !== '') p.set('allowance', $('pc-allow').value);
+    if ($('pc-safety').value !== '') p.set('safety', $('pc-safety').value);
+    return p.toString();
+};
+
+async function saveSafety() {
+    const v = $('pc-safety').value;
+    if (v === '') return showToast('Type the safety stock %', 'warning');
+    try { await apiJson('/api/stores/settings', 'PUT', { safety_pct: v }); showToast(`Safety stock ${esc(v)}% kept for everyone (Production and Stores)`, 'success'); }
+    catch (e) { showToast(esc(e.message), 'danger'); }
+}
 
 async function loadProcure() {
     const id = $('pc-sched').value;
@@ -738,6 +750,8 @@ async function loadProcure() {
     try { PC.rep = await api(`/api/production/schedules/${id}/procure?${pcParams()}`); } catch (e) { $('pc-table').innerHTML = ''; return showToast(esc(e.message), 'danger', 7000); }
     const d = PC.rep, s = d.summary;
     if ($('pc-allow').value === '') $('pc-allow').value = d.allowance_pct;
+    if ($('pc-safety').value === '') $('pc-safety').value = d.safety_pct;
+    $('pc-safety-note').innerHTML = `<b>Safety stock ${n0(d.safety_pct)}%</b>: to buy = needed + safety stock (${n0(d.safety_pct)}% of what the month needs, or the item's min stock in Stores › Master data where that is more) − in stores, for raw material and bought-out parts. So ${n0(d.safety_pct)}% is still in stores after the month is made. Change it under More options.`;
     const bought = d.child_parts.filter(c => c.short > 0 && c.bought_out).length;
     $('pc-stats').innerHTML = [['Main parts to make', r0(s.to_make)], ['Child parts short', s.short, s.short > 0], ['… to order from suppliers', bought, bought > 0],
         ['… to make from our raw material', s.short - bought], ['Raw material sizes', d.raw_material.length],
@@ -753,22 +767,22 @@ function showPcTab(t) {
     const tabs = [['short', 'Child parts short', d.child_parts.filter(c => c.short > 0).length], ['bought', 'To order from suppliers', d.child_parts.filter(c => c.short > 0 && c.bought_out).length],
         ['rm', 'Raw material to buy', d.raw_material.length], ['mains', 'Main parts', d.mains.length], ['needs', 'Missing data', d.needs_input.length + d.not_in_bom.length]];
     $('pc-tabs').innerHTML = tabs.map(([k, l, n]) => `<button class="st-chip ${k === t ? 'on' : ''}" onclick="showPcTab('${k}')">${l} (${n})</button>`).join('');
-    const childRows = list => '<thead><tr><th>Child part</th><th>Name</th><th>How we get it</th><th class="num">Needed</th><th class="num">In stores</th><th class="num">Still required</th><th>Used in</th><th>Made from / supplier</th></tr></thead><tbody>'
+    const childRows = list => `<thead><tr><th>Child part</th><th>Name</th><th>How we get it</th><th class="num">Needed</th><th class="num" title="Bought-out parts only: made parts carry it in their raw material">Safety stock ${n0(d.safety_pct)}%</th><th class="num">In stores</th><th class="num">Still required / to order</th><th>Used in</th><th>Made from / supplier</th></tr></thead><tbody>`
         + (list.map(c => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.name || '')}</td><td>${c.bought_out ? '<span class="st-k out">Bought out</span>' : 'Made'}</td>
-            <td class="num">${r0(c.need)}</td><td class="num">${r0(c.in_stores)}</td><td class="num strong ${c.short > 0 ? 'st-red' : ''}">${r0(c.short)}</td>
+            <td class="num">${r0(c.need)}</td><td class="num">${c.safety != null ? r0(c.safety) : '<span class="muted" title="in its raw material">–</span>'}</td><td class="num">${r0(c.in_stores)}</td><td class="num strong ${c.short > 0 ? 'st-red' : ''}">${r0(c.short)}</td>
             <td class="hint no-margin">${esc(c.used_in.join('; '))}</td><td class="hint no-margin">${esc(c.bought_out ? c.supplier || '' : c.made_from || '')}</td></tr>`).join('')
-            || '<tr><td colspan="8" class="muted-cell">Nothing here.</td></tr>') + '</tbody>';
+            || '<tr><td colspan="9" class="muted-cell">Nothing here.</td></tr>') + '</tbody>';
     let h;
     const rmList = d.raw_material.filter(r => !PC.rmGroup || r.group === PC.rmGroup);
     $('pc-rmcards').style.display = t === 'rm' ? '' : 'none';
     if (t === 'rm') $('pc-rmcards').innerHTML = rmCards(d);
     if (t === 'short') h = childRows(d.child_parts.filter(c => c.short > 0));
     else if (t === 'bought') h = childRows(d.child_parts.filter(c => c.short > 0 && c.bought_out));
-    else if (t === 'rm') h = `<thead><tr><th>Raw material</th><th>Kind</th><th class="num">Pieces</th><th class="num">Kg needed</th><th class="num">Kg in stores</th><th class="num">Kg to buy</th><th class="num">Bought length / sheet</th><th class="num">Lengths / sheets to buy</th><th>Note</th></tr></thead><tbody>`
-        + (rmList.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.group || r.type)}</td><td class="num">${r0(r.pieces)}</td><td class="num">${n0(r.kg)}</td>
-            <td class="num">${n0(r.in_stores_kg)}</td><td class="num strong">${n0(r.to_buy_kg)}</td><td class="num">${r.sheet ? esc(r.sheet) : r0(r.std_len)}</td><td class="num strong">${r.lengths ?? ''}</td>
+    else if (t === 'rm') h = `<thead><tr><th>Raw material</th><th>Kind</th><th class="num">Pieces</th><th class="num">Kg needed</th><th class="num">Safety stock ${n0(d.safety_pct)}% (kg)</th><th class="num">Kg in stores</th><th class="num">Kg to buy</th><th class="num">Bought length / sheet</th><th class="num">Lengths / sheets to buy</th><th>Note</th></tr></thead><tbody>`
+        + (rmList.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.group || r.type)}</td><td class="num">${r0(r.pieces)}</td><td class="num">${n0(r.kg)}</td><td class="num">${n0(r.safety_kg)}</td>
+            <td class="num">${n0(r.in_stores_kg)}</td><td class="num strong">${n0(r.to_buy_kg)}</td><td class="num">${r.sheet ? esc(r.sheet) : r0(r.std_len)}</td><td class="num strong" title="${esc(r.lengths_note || '')}">${r.lengths ?? ''}</td>
             <td class="hint no-margin">${r.sheet_kg ? `${r.sheets_in_stores ? r.sheets_in_stores + ' sheet(s) in stores' : 'no sheets in stores'}${r.no_kg ? ` · ${r.no_kg} part(s) cut by the supplier from whole sheets` : ''}` : (r.no_kg ? r.no_kg + ' part(s) without kg' : '')}</td></tr>`).join('')
-            || `<tr><td colspan="9" class="muted-cell">${PC.rmGroup ? `No ${esc(PC.rmGroup)} raw material needed.` : 'No raw material needed.'}</td></tr>`) + '</tbody>';
+            || `<tr><td colspan="10" class="muted-cell">${PC.rmGroup ? `No ${esc(PC.rmGroup)} raw material needed.` : 'No raw material needed.'}</td></tr>`) + '</tbody>';
     else if (t === 'mains') h = '<thead><tr><th>Main part</th><th>Name</th><th class="num">Planned</th><th class="num">In stores</th><th class="num">To make</th><th>BOM</th></tr></thead><tbody>'
         + d.mains.map(x => `<tr><td><b>${esc(x.part)}</b></td><td>${esc(x.name || '')}</td><td class="num">${r0(x.planned)}</td><td class="num">${r0(x.in_stores)}</td>
             <td class="num strong">${r0(x.to_make)}</td><td>${x.in_bom ? '' : '<span class="st-red">not in the BOM</span>'}</td></tr>`).join('') + '</tbody>';
@@ -790,7 +804,7 @@ function rmCards(d) {
     return all + gs.map(g => `<button class="rm-card ${PC.rmGroup === g.group ? 'active' : ''} ${g.items ? '' : 'none'}" style="--c:${RM_COLORS[g.group] || '#475569'}" onclick="rmPick(${jsArg(g.group)})">
         <div class="k">${esc(g.group)}</div>
         <div class="v">${g.kg ? n0(Math.round(g.kg * 10) / 10) + ' <small>kg</small>' : (g.items ? '<small>kg not known</small>' : '0')}</div>
-        <div class="s">${g.metres ? n0(Math.round(g.metres * 10) / 10) + ' m · ' : ''}${g.items} size${g.items === 1 ? '' : 's'}${g.to_buy_kg ? ` · to buy ${n0(Math.round(g.to_buy_kg))} kg` : ''}</div>
+        <div class="s">${g.metres ? n0(Math.round(g.metres * 10) / 10) + ' m · ' : ''}${g.items} size${g.items === 1 ? '' : 's'}${g.safety_kg ? ` · safety ${n0(Math.round(g.safety_kg * 10) / 10)} kg` : ''}${g.to_buy_kg ? ` · to buy ${n0(Math.round(g.to_buy_kg))} kg` : ' · nothing to buy'}</div>
         ${g.no_kg ? `<div class="h">${g.no_kg} without kg</div>` : ''}</button>`).join('');
 }
 function rmPick(g) { PC.rmGroup = PC.rmGroup === g ? '' : g; showPcTab('rm'); }

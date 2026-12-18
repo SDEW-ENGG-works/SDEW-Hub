@@ -13,11 +13,11 @@
   POST /api/stores/load/bom                {files: [{name, data}], save}
   POST /api/stores/load/cutting            {name, data, save}
   PUT  /api/stores/rm                      {name, std_len | kg_per_m}
-  PUT  /api/stores/settings                {allowance_pct}
+  PUT  /api/stores/settings                {allowance_pct} and / or {safety_pct} (safety stock, % of the month's need)
   PUT  /api/stores/bom/<id>                {kg_pp, cut_mm}  where the files leave them out
   GET  /api/stores/schedules               uploaded schedules;  POST {name, data, title, sheet, save}
   DELETE /api/stores/schedules/<id>
-  GET  /api/stores/schedules/<id>/report?month=&allowance=        the requirement
+  GET  /api/stores/schedules/<id>/report?month=&allowance=&safety=   the requirement (+ safety stock)
   GET  /api/stores/schedules/<id>/report.xlsx?month=&allowance=   the same as Excel
   GET  /api/stores/master?q=&kind=         master data: every part / raw material with stock now, in / out
   POST /api/stores/master                  {part_no, name, kind, unit, ...} add an item
@@ -62,7 +62,7 @@ def _err(fn, *a):
 @route("GET", r"/api/meta")
 def meta(req):
     d = service.data_status()
-    return dict(suggestions=service.suggestions(), allowance_pct=d["allowance_pct"],
+    return dict(suggestions=service.suggestions(), allowance_pct=d["allowance_pct"], safety_pct=d["safety_pct"],
                 bom_main_parts=d["bom_main_parts"], cutting=d["cutting"], opening=d["opening"])
 
 
@@ -158,12 +158,14 @@ def delete_schedule(req):
 
 @route("GET", r"/api/schedules/(?P<id>\d+)/report")
 def report(req):
-    return _err(service.report, int(req.params["id"]), req.arg("month") or None, req.arg("allowance") or None)
+    return _err(service.report, int(req.params["id"]), req.arg("month") or None, req.arg("allowance") or None,
+                req.arg("safety") or None)
 
 
 @route("GET", r"/api/schedules/(?P<id>\d+)/report\.xlsx")
 def report_xlsx(req):
-    data, name = _err(service.report_xlsx, int(req.params["id"]), req.arg("month") or None, req.arg("allowance") or None)
+    data, name = _err(service.report_xlsx, int(req.params["id"]), req.arg("month") or None, req.arg("allowance") or None,
+                      req.arg("safety") or None)
     safe = re.sub(r"[^A-Za-z0-9 ._-]", "", name)
     return Response(data, 200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     {"Content-Disposition": f'attachment; filename="{safe}"; filename*=UTF-8\'\'{urllib.parse.quote(name)}'})
@@ -171,7 +173,7 @@ def report_xlsx(req):
 
 @route("GET", r"/api/master")
 def master(req):
-    return service.master(req.arg("q"), req.arg("kind"))
+    return service.master(req.arg("q"), req.arg("kind"), req.flag("below"))
 
 
 @route("POST", r"/api/master")

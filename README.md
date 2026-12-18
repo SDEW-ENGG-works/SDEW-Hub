@@ -257,3 +257,11 @@ The rule (`files.rm_group`), from the raw material the BOM reader worked out:
 - Everything else goes in **MS**: square bar, flat / block, anything else.
 
 Raw material with no kg (no cut length or kg per piece) is counted in its tile as "without kg".
+
+## Safety stock (18-Dec-2026)
+
+Stores always keeps a share of the month's requirement: the **safety stock %**. The default is 15%; the procurement manager talks of one third, so it can be changed. It is one setting for everyone (Stores › BOM & data, or Production › Parts to buy › More options › "Keep this % for everyone"). The Schedule report and Parts to buy can also try another % without saving it. An item's own **Min stock** in Master data wins where it is more.
+
+- **Parts to buy / Schedule report:** to buy = needed + safety stock − in stores, never below 0, so the safety stock is still in stores after the month's schedule is made. This applies to raw material (kg; lengths and sheets too) and to bought-out child parts (Nos). Made child parts carry it in their raw material. New columns: Safety stock. The kind tiles show the safety kg. The page says which % is used. The Excel has the safety stock columns and a note.
+- **Lengths to buy** for bars and tubes now also take off the lengths stores already holds (before, only the kg did).
+- **Stores › Master data:** each raw material and bought-out part shows its safety stock for this month. The requirement comes from the SDEW schedules Production released for the month (all plants), or else the newest Stores schedule with the month. Items holding less are red, marked "below", and listed under the **Below safety stock** chip. The Excel has Safety stock now and Below safety stock columns. Sheets kept in Nos count at their sheet weight.

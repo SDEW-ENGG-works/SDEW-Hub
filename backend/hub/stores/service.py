@@ -23,6 +23,8 @@ from ..db import get_db, get_setting, log, one, read_many, rows, set_setting
 from . import files as F
 
 SETTING_ALLOW = "stores.allowance_pct"
+SETTING_SAFETY = "stores.safety_pct"      # safety stock: % of the month's requirement always kept in stores
+SAFETY_DEFAULT = 15.0
 KINDS = ("IN", "OUT", "OPEN", "COUNT")
 UNITS = ("nos", "kgs", "mtrs")
 
@@ -198,6 +200,21 @@ def allowance():
     _db()
     v = get_setting(SETTING_ALLOW, 5)
     return float(v if v is not None else 5)
+
+
+def safety_pct():
+    """Safety stock % (Dinesh, 18-Dec-2026: 15 %; the procurement manager speaks of one third): this share of the
+    month's requirement must still be in stores after the month's schedule is made."""
+    _db()
+    v = get_setting(SETTING_SAFETY, SAFETY_DEFAULT)
+    return float(v if v is not None else SAFETY_DEFAULT)
+
+
+def _pct_arg(v, default, label, top):
+    p = default if v in (None, "") else float(v)
+    if not 0 <= p <= top:
+        raise ValueError(f"{label} must be 0 to {top:g} %")
+    return p
 
 
 # ------------------------------------------------------------------ stock
@@ -601,7 +618,7 @@ def data_status():
     bom = bom[0]
     need = sum(1 for r in all_bom if F.missing(_ln(r)))
     return dict(bom_main_parts=bom["mains"], bom_lines=bom["lines"], bom_needs_input=need,
-                cutting=cut[0]["n"], opening=opening[0], rm_sizes=rm, allowance_pct=allowance())
+                cutting=cut[0]["n"], opening=opening[0], rm_sizes=rm, allowance_pct=allowance(), safety_pct=safety_pct())
 
 
 def seed_status():
@@ -652,12 +669,25 @@ def set_rm(b):
 
 
 def set_allowance(b):
-    v = _num(b.get("allowance_pct"), "Allowance %")
-    if v is None or v > 50:
-        raise ValueError("Allowance must be 0 to 50 %")
+    """{allowance_pct} and / or {safety_pct}."""
+    out = {}
     _db()
-    set_setting(SETTING_ALLOW, v)
-    return dict(allowance_pct=v)
+    if "allowance_pct" in b:
+        v = _num(b.get("allowance_pct"), "Allowance %")
+        if v is None or v > 50:
+            raise ValueError("Allowance must be 0 to 50 %")
+        set_setting(SETTING_ALLOW, v)
+        out["allowance_pct"] = v
+    if "safety_pct" in b:
+        v = _num(b.get("safety_pct"), "Safety stock %")
+        if v is None or v > 100:
+            raise ValueError("Safety stock must be 0 to 100 %")
+        set_setting(SETTING_SAFETY, v)
+        log("stores", "Safety stock changed", f"{v:g} % of the month's requirement")
+        out["safety_pct"] = v
+    if not out:
+        raise ValueError("Nothing to save")
+    return out
 
 
 def set_bom_line(lid, b):
@@ -743,9 +773,12 @@ def _lengths(cuts, L, k):
     return n
 
 
-def report(sid, month=None, allowance_pct=None):
+def report(sid, month=None, allowance_pct=None, safety=None):
     """What the schedule's month needs: main parts (less those already in stores), child parts (need, in stores,
-    still required), and the raw material for the child parts still required (less raw material in stores)."""
+    still required), and the raw material for the child parts still required (less raw material in stores).
+    Safety stock (raw material and bought-out child parts): to buy = needed + safety stock - in stores, so the safety
+    stock is still in stores after the month is made. Safety stock = the safety % of what the month needs, or the
+    item's own min stock (Master data) where that is more."""
     s = _one("SELECT * FROM st_sched WHERE id=?", (sid,))
     if not s:
         raise LookupError("Schedule not found")
@@ -757,6 +790,10 @@ def report(sid, month=None, allowance_pct=None):
     if not 0 <= pct <= 50:
         raise ValueError("Allowance must be 0 to 50 %")
     k = 1 + pct / 100
+    spct = _pct_arg(safety, safety_pct(), "Safety stock", 100)
+    sf = spct / 100
+    mins = {r["item_key"]: (r["min_stock"], r["unit"]) for r in _q("SELECT item_key, min_stock, unit FROM st_items "
+                                                                    "WHERE min_stock IS NOT NULL AND min_stock > 0")}
     plan = OrderedDict()
     for ln in _q("SELECT * FROM st_sched_lines WHERE sched_id=? AND month=? ORDER BY id", (sid, m)):
         p = plan.setdefault(ln["part_key"], dict(part=ln["part"], descr=ln["descr"], qty=0.0))
@@ -817,6 +854,12 @@ def report(sid, month=None, allowance_pct=None):
         ck = F.norm(c["code"])
         c["in_stores"] = st(ck)["nos"]
         c["short"] = max(c["need"] - max(c["in_stores"], 0), 0)
+        c["safety"] = None
+        if c["bought_out"]:
+            # bought out: the safety stock is ordered too (made parts: their raw material carries it)
+            mn = mins.get(ck)
+            c["safety"] = max(math.ceil(c["need"] * sf), mn[0] if mn and (mn[1] or "Nos") != "Kgs" else 0)
+            c["short"] = max(c["need"] + c["safety"] - max(c["in_stores"], 0), 0)
         c["made_from"] = ", ".join(sorted(c["made_from"]))
         c["supplier"] = ", ".join(sorted(c["supplier"]))
         c["no_part_no"] = not ck or not any(ch.isdigit() for ch in ck) or " " in (c["code"] or "")
@@ -857,6 +900,9 @@ def report(sid, month=None, allowance_pct=None):
         s_ = st(F.norm(r["name"]))
         in_kg = (s_["kgs"] or 0) + ((s_["mtrs"] or 0) * r["kg_per_m"] if r["kg_per_m"] else 0)
         need_kg = r["kg"] * k
+        mn = mins.get(F.norm(r["name"]))
+        safety_kg = max(need_kg * sf, mn[0] if mn and (mn[1] or "Kgs") == "Kgs" else 0) if r["kg"] else None
+        want_kg = need_kg + (safety_kg or 0)
         L = r["std_len"] if r["kind"] in F.LONG_STOCK else None
         sh = {}
         if r["kind"] == "plate":
@@ -866,11 +912,21 @@ def report(sid, month=None, allowance_pct=None):
             in_kg = sum((st(n)["kgs"] or 0) + (st(n)["nos"] or 0) * (skg or 0) for n in names)
             sh = dict(sheet=f"{F.SHEET_SIZE} = {skg:g} kg" if skg else None, sheet_kg=skg,
                       sheets_in_stores=round(in_kg / skg, 1) if skg else None,
-                      sheets_to_buy=math.ceil(max(need_kg - in_kg, 0) / skg) if skg and r["kg"] and not r["no_kg"] else None)
+                      sheets_to_buy=math.ceil(max(want_kg - in_kg, 0) / skg) if skg and r["kg"] and not r["no_kg"] else None)
+        lengths = sh.get("sheets_to_buy")
+        lengths_note = None
+        if r["kind"] != "plate":
+            lengths = _lengths(r["cuts"], L, k * (1 + sf))
+            if lengths is not None and in_kg > 0 and r["kg_per_m"] and L:
+                # lengths for the month + safety stock, less the lengths stores already holds
+                held = in_kg / (r["kg_per_m"] * L / 1000)
+                lengths = max(math.ceil(lengths - held - 1e-9), 0)
+                lengths_note = f"{held:.1f} length(s) in stores taken off"
         raw.append(dict(**sh, name=r["name"], type=r["type"], group=F.rm_group(r["kind"], r["name"], *r["aka"]), pieces=round(r["pieces"]), metres=round(r["metres"] * k, 2) or None,
                         kg=round(need_kg, 2) or None, in_stores_kg=round(in_kg, 2) or None,
-                        to_buy_kg=round(max(need_kg - in_kg, 0), 2) if r["kg"] else None,
-                        lengths=_lengths(r["cuts"], L, k) if r["kind"] != "plate" else sh.get("sheets_to_buy"), std_len=L, kg_per_m=r["kg_per_m"],
+                        safety_kg=round(safety_kg, 2) if safety_kg else None,
+                        to_buy_kg=round(max(want_kg - in_kg, 0), 2) if r["kg"] else None,
+                        lengths=lengths, lengths_note=lengths_note, aka=sorted(r["aka"]), std_len=L, kg_per_m=r["kg_per_m"],
                         no_kg=r["no_kg"], from_cutting=r["from_cutting"], for_parts="; ".join(r["for_parts"])))
     order = {x: i for i, x in enumerate(("tube", "round", "hex", "square", "flat", "plate"))}
     raw.sort(key=lambda x: (order.get(next((kk for kk, v in F.KIND_LABEL.items() if v == x["type"]), ""), 9), x["name"]))
@@ -878,18 +934,21 @@ def report(sid, month=None, allowance_pct=None):
     by_type = defaultdict(float)
     for r in raw:
         by_type[r["type"]] += r["to_buy_kg"] or 0
-    groups = OrderedDict((g, dict(group=g, items=0, kg=0.0, metres=0.0, to_buy_kg=0.0, no_kg=0)) for g in F.RM_GROUPS)
+    groups = OrderedDict((g, dict(group=g, items=0, kg=0.0, metres=0.0, safety_kg=0.0, to_buy_kg=0.0, no_kg=0))
+                         for g in F.RM_GROUPS)
     for r in raw:
         g = groups[r["group"]]
         g["items"] += 1
         g["kg"] += r["kg"] or 0
         g["metres"] += r["metres"] or 0
         g["to_buy_kg"] += r["to_buy_kg"] or 0
+        g["safety_kg"] += r["safety_kg"] or 0
         g["no_kg"] += 1 if (r["no_kg"] or not r["kg"]) else 0
-    rm_groups = [dict(g, kg=round(g["kg"], 2), metres=round(g["metres"], 2), to_buy_kg=round(g["to_buy_kg"], 2))
+    rm_groups = [dict(g, kg=round(g["kg"], 2), metres=round(g["metres"], 2), to_buy_kg=round(g["to_buy_kg"], 2),
+                      safety_kg=round(g["safety_kg"], 2))
                  for g in groups.values()]
     return dict(schedule=dict(id=s["id"], name=s["name"], file_name=s["file_name"]), month=m, months=months,
-                allowance_pct=pct, mains=mains, child_parts=children, raw_material=raw, rm_groups=rm_groups, needs_input=needs,
+                allowance_pct=pct, safety_pct=spct, mains=mains, child_parts=children, raw_material=raw, rm_groups=rm_groups, needs_input=needs,
                 not_in_bom=not_in_bom, to_buy_kg_by_type={t: round(v, 1) for t, v in by_type.items()},
                 summary=dict(main_parts=len(mains), planned=sum(x["planned"] for x in mains),
                              to_make=sum(x["to_make"] for x in mains), child_parts=len(children),
@@ -906,11 +965,11 @@ def _sheet_note(r):
     return t
 
 
-def report_xlsx(sid, month=None, allowance_pct=None):
+def report_xlsx(sid, month=None, allowance_pct=None, safety=None):
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
-    R = report(sid, month, allowance_pct)
-    pct, mon = R["allowance_pct"], R["month"]
+    R = report(sid, month, allowance_pct, safety)
+    pct, mon, spct = R["allowance_pct"], R["month"], R["safety_pct"]
     wb = Workbook()
     fill, red = PatternFill("solid", fgColor="DDEBF7"), PatternFill("solid", fgColor="F8D7DA")
 
@@ -926,31 +985,34 @@ def report_xlsx(sid, month=None, allowance_pct=None):
 
     ws = wb.active
     ws.title = "Still required"
-    sheet(ws, ["Child part no", "Name", "Made / bought out", f"Needed for {mon}", "In stores", "Still required",
-               "Used in (main part x per piece = count)", "Made from (raw material)", "Supplier"],
+    sheet(ws, ["Child part no", "Name", "Made / bought out", f"Needed for {mon}", f"Safety stock {spct:g}% (bought out)",
+               "In stores", "Still required / to order", "Used in (main part x per piece = count)", "Made from (raw material)",
+               "Supplier"],
           [[c["code"], c["name"], "Bought out" if c["bought_out"] else "Made from our raw material", round(c["need"]),
-            round(c["in_stores"]), round(c["short"]), "; ".join(c["used_in"]), c["made_from"], c["supplier"]]
-           for c in R["child_parts"] if c["short"] > 0], (18, 32, 16, 12, 10, 12, 60, 28, 26))
+            c.get("safety"), round(c["in_stores"]), round(c["short"]), "; ".join(c["used_in"]), c["made_from"], c["supplier"]]
+           for c in R["child_parts"] if c["short"] > 0], (18, 32, 16, 12, 12, 10, 12, 60, 28, 26))
     for row in ws.iter_rows(min_row=2):
-        row[5].fill = red
+        row[6].fill = red
     ws = wb.create_sheet("All child parts")
-    sheet(ws, ["Child part no", "Name", "Made / bought out", f"Needed for {mon}", "In stores", "Still required",
-               "Used in", "Made from", "Supplier"],
-          [[c["code"], c["name"], "Bought out" if c["bought_out"] else "Made", round(c["need"]), round(c["in_stores"]),
-            round(c["short"]), "; ".join(c["used_in"]), c["made_from"], c["supplier"]] for c in R["child_parts"]],
-          (18, 32, 12, 12, 10, 12, 60, 28, 26))
+    sheet(ws, ["Child part no", "Name", "Made / bought out", f"Needed for {mon}", f"Safety stock {spct:g}%", "In stores",
+               "Still required / to order", "Used in", "Made from", "Supplier"],
+          [[c["code"], c["name"], "Bought out" if c["bought_out"] else "Made", round(c["need"]), c.get("safety"),
+            round(c["in_stores"]), round(c["short"]), "; ".join(c["used_in"]), c["made_from"], c["supplier"]]
+           for c in R["child_parts"]],
+          (18, 32, 12, 12, 12, 10, 12, 60, 28, 26))
     ws = wb.create_sheet("Raw material to buy")
-    sheet(ws, ["Raw material", "Kind", "Pieces to make", f"Metres +{pct:g}%", f"Kg needed +{pct:g}%", "Kg in stores",
-               "Kg to buy", "Bought length (mm) / sheet", f"Lengths / sheets to buy (+{pct:g}%)", "Kg per metre", "Note", "For"],
-          [[r["name"], r.get("group") or r["type"], r["pieces"], r["metres"], r["kg"], r["in_stores_kg"], r["to_buy_kg"], r.get("sheet") or r["std_len"],
+    sheet(ws, ["Raw material", "Kind", "Pieces to make", f"Metres +{pct:g}%", f"Kg needed +{pct:g}%",
+               f"Safety stock kg ({spct:g}%)", "Kg in stores", "Kg to buy (needed + safety - in stores)", "Bought length (mm) / sheet", f"Lengths / sheets to buy (+{pct:g}%)", "Kg per metre", "Note", "For"],
+          [[r["name"], r.get("group") or r["type"], r["pieces"], r["metres"], r["kg"], r.get("safety_kg"), r["in_stores_kg"],
+            r["to_buy_kg"], r.get("sheet") or r["std_len"],
             r["lengths"], round(r["kg_per_m"], 4) if r["kg_per_m"] else None,
             "; ".join(x for x in [_sheet_note(r) if r.get("sheet_kg") else (f"{r['no_kg']} part(s) without kg" if r["no_kg"] else ""),
                                   "size and length from cutting details" if r["from_cutting"] else ""] if x),
             r["for_parts"]] for r in R["raw_material"]]
-          + [[]] + [[f"Total {g['group']}", f"{g['items']} size(s)", None, g["metres"] or None, g["kg"] or None, None,
-                     g["to_buy_kg"] or None, None, None, None, f"{g['no_kg']} size(s) without kg" if g["no_kg"] else ""]
+          + [[]] + [[f"Total {g['group']}", f"{g['items']} size(s)", None, g["metres"] or None, g["kg"] or None,
+                     g.get("safety_kg") or None, None, g["to_buy_kg"] or None, None, None, None, f"{g['no_kg']} size(s) without kg" if g["no_kg"] else ""]
                     for g in R.get("rm_groups", []) if g["items"]],
-          (30, 13, 11, 11, 12, 11, 11, 11, 12, 10, 30, 70))
+          (30, 13, 11, 11, 12, 12, 11, 14, 11, 12, 10, 30, 70))
     ws = wb.create_sheet("Main parts")
     sheet(ws, ["Main part", "Name", f"Planned {mon}", "In stores", "To make", "In the BOM"],
           [[x["part"], x["name"], x["planned"], x["in_stores"], x["to_make"], "yes" if x["in_bom"] else "NO - load its BOM"]
@@ -971,7 +1033,11 @@ def report_xlsx(sid, month=None, allowance_pct=None):
               "own pipe sections; bought-out parts need none. Bar / tube and cutting length from CUTTING_DETAILS where "
               "listed, else the BOM's size and finish length; kg from the BOM's kg per piece where there is no cutting "
               f"length. {pct:g}% allowance added. Raw material in stores (Kgs, or Mtrs x kg per metre) is taken off.",
-              "Lengths to buy: whole pieces per bought length, per cut length, rounded up.",
+              f"Safety stock: {R['safety_pct']:g}% of what the month needs (or the item's own min stock in Master data, "
+              "where that is more) is kept in stores, for the raw material and the bought-out child parts. To buy = "
+              "needed + safety stock - in stores, so the safety stock is still in stores after the month is made.",
+              "Lengths to buy: whole pieces per bought length, per cut length (needed + safety stock), rounded up, less "
+              "the lengths stores already holds.",
               f"Sheet metal: standard sheet {F.SHEET_SIZE}; one sheet weighs "
               + ", ".join(f"{t:g} mm {w:g} kg" for t, w in F.SHEET_KG.items())
               + ". Sheet parts are cut by the supplier from whole sheets, so they show pieces and sheets in stores; "
@@ -1111,10 +1177,62 @@ def build_master(con, extra=None):
     return len(items)
 
 
-def master(q="", kind=""):
-    """The master with what stores holds now, and how much came in / went out since the opening stock."""
+def safety_levels(month=None):
+    """What stores should always hold this month: the safety % of the month's requirement, per item (bought-out
+    child parts in Nos, raw material in Kgs; made child parts carry it in their raw material). The month's requirement: the SDEW schedules released by Production for the month (all
+    plants), else the newest schedule uploaded in Stores that has the month. {month, pct, schedules, levels}"""
+    month = month or date.today().strftime("%Y-%m")
+    pct = safety_pct()
+    sids = []
+    try:
+        sids = [r["stores_sched_id"] for r in _q("SELECT stores_sched_id FROM pr_sched WHERE status='RELEASED' AND month=? "
+                                                 "AND stores_sched_id IS NOT NULL", (month,))]
+    except Exception:  # noqa: BLE001 - Production not used yet
+        sids = []
+    if not sids:
+        for r in _q("SELECT id, months FROM st_sched ORDER BY id DESC LIMIT 100"):
+            try:
+                if month in json.loads(r["months"] or "[]"):
+                    sids = [r["id"]]
+                    break
+            except (TypeError, ValueError):
+                continue
+    levels, names = defaultdict(float), []
+    units = {}
+    keys = {r["item_key"] for r in _q("SELECT item_key FROM st_items")}
+    for sid in sids:
+        try:
+            R = report(sid, month, None, pct)
+        except (LookupError, ValueError):
+            continue
+        names.append(R["schedule"]["name"])
+        for c in R["child_parts"]:
+            if c["need"] and c["bought_out"]:      # made parts: their raw material carries the safety stock
+                k = F.norm(c["code"])
+                levels[k] += c["need"] * pct / 100
+                units[k] = "Nos"
+        for r in R["raw_material"]:
+            if r["kg"]:
+                # the master item of this size: its name, or a name it was written under (sheets: "Sheet/plate 6 mm")
+                k = next((F.norm(n) for n in [r["name"], *(r.get("aka") or [])] if F.norm(n) in keys), F.norm(r["name"]))
+                levels[k] += r["kg"] * pct / 100
+                units[k] = "Kgs"
+    return dict(month=month, pct=pct, schedules=names,
+                levels={k: dict(level=round(v, 2), unit=units[k]) for k, v in levels.items()})
+
+
+def master(q="", kind="", below=False):
+    """The master with what stores holds now, and how much came in / went out since the opening stock; each item's
+    safety stock (the safety % of this month's requirement, or its own min stock where that is more) and whether
+    stores holds less."""
     _db()
     stock = stock_map()
+    try:
+        SL = safety_levels()
+    except Exception:  # noqa: BLE001 - the master still opens
+        import traceback
+        traceback.print_exc()
+        SL = dict(month=None, pct=safety_pct(), schedules=[], levels={})
     moves = {r["k"]: r for r in _q(
         "SELECT item_key k, SUM(CASE WHEN kind='OPEN' THEN COALESCE(nos,0) ELSE 0 END) opening, "
         "SUM(CASE WHEN kind='IN' THEN COALESCE(nos,0) ELSE 0 END) came_in, "
@@ -1133,11 +1251,49 @@ def master(q="", kind=""):
             continue
         s = stock.get(it["item_key"], dict(nos=0, kgs=0, mtrs=0))
         m = moves.get(it["item_key"], {})
-        low = it["min_stock"] is not None and (s["nos"] if it["unit"] != "Kgs" else s["kgs"]) < it["min_stock"]
-        out.append({**it, "kind_name": KIND_NAMES.get(it["kind"], it["kind"]), "stock": s,
+        lv = SL["levels"].get(it["item_key"])
+        unit = (lv or {}).get("unit") or ("Kgs" if it["unit"] == "Kgs" or it["kind"] == "RAW" else "Nos")
+        level, frm = (lv["level"], f"{SL['pct']:g}% of the month's need") if lv and lv["level"] else (None, None)
+        if it["min_stock"] and (level is None or it["min_stock"] > level):
+            level, frm = it["min_stock"], "min stock (Master data)"
+        have = _have(it, s, unit)
+        low = bool(level) and round(have, 3) < round(level, 3)
+        if below and not low:
+            continue
+        out.append({**it, "safety_level": level, "safety_unit": unit if level else None, "safety_from": frm, "kind_name": KIND_NAMES.get(it["kind"], it["kind"]), "stock": s,
                     "opening": m.get("opening") or 0, "came_in": m.get("came_in") or 0, "given_out": m.get("given_out") or 0,
                     "counted": m.get("counted") or 0, "last_in": m.get("last_in"), "last_out": m.get("last_out"), "low": low})
-    return dict(items=out, count=len(out), kinds={k: dict(name=KIND_NAMES.get(k, k), n=v) for k, v in counts.items()})
+    n_below = sum(1 for x in out if x["low"]) if below else None
+    return dict(items=out, count=len(out), kinds={k: dict(name=KIND_NAMES.get(k, k), n=v) for k, v in counts.items()},
+                safety=dict(month=SL["month"], pct=SL["pct"], schedules=SL["schedules"]),
+                below=n_below if below else _count_below(SL, stock))
+
+
+def _have(it, s, unit):
+    """What stores holds in the unit of the safety level: sheets kept in Nos count at their weight."""
+    if unit != "Kgs":
+        return s["nos"]
+    kg = s["kgs"] or 0
+    if s["nos"] and it.get("kind") == "RAW" and "SHEET" in (it.get("name") or it.get("item_key") or "").upper():
+        t = F.sheet_thickness(it.get("name") or it.get("item_key") or "")
+        skg = F.sheet_kg(t) if t else None
+        if skg:
+            kg += s["nos"] * skg
+    return kg
+
+
+def _count_below(SL, stock):
+    n = 0
+    for it in _q("SELECT item_key, name, kind, unit, min_stock FROM st_items"):
+        lv = SL["levels"].get(it["item_key"])
+        level = lv["level"] if lv and lv["level"] else None
+        unit = (lv or {}).get("unit") or ("Kgs" if it["unit"] == "Kgs" or it["kind"] == "RAW" else "Nos")
+        if it["min_stock"] and (level is None or it["min_stock"] > level):
+            level = it["min_stock"]
+        s = stock.get(it["item_key"], dict(nos=0, kgs=0, mtrs=0))
+        if level and round(_have(it, s, unit), 3) < round(level, 3):
+            n += 1
+    return n
 
 
 def update_item(key, b):
@@ -1196,8 +1352,8 @@ def master_xlsx(kind=""):
     ws = wb.active
     ws.title = "Stores master"
     head = ["Part no / item", "Name", "Kind", "In stores now (Nos)", "Kgs", "Mtrs", "Opening (03-Dec count)", "Came in",
-            "Given out", "Count corrections", "Last came in", "Last given out", "Min stock", "Raw material", "Grade / spec",
-            "Cut length (mm)", "Kg per piece", "Supplier", "Used in (main part x per piece)", "Shop names", "Source", "Note"]
+            "Given out", "Count corrections", "Last came in", "Last given out", "Min stock", "Safety stock now", "Below safety stock",
+            "Raw material", "Grade / spec", "Cut length (mm)", "Kg per piece", "Supplier", "Used in (main part x per piece)", "Shop names", "Source", "Note"]
     ws.append(head)
     for c in ws[1]:
         c.font, c.fill, c.alignment = Font(bold=True), PatternFill("solid", fgColor="DDEBF7"), Alignment(wrap_text=True, vertical="top")
@@ -1205,9 +1361,11 @@ def master_xlsx(kind=""):
         s = it["stock"]
         ws.append([it["part_no"] or it["item_key"], it["name"], it["kind_name"], s["nos"], s["kgs"] or None, s["mtrs"] or None,
                    it["opening"] or None, it["came_in"] or None, it["given_out"] or None, it["counted"] or None,
-                   it["last_in"], it["last_out"], it["min_stock"], it["raw_material"], it["spec"], it["cut_mm"], it["kg_pp"],
+                   it["last_in"], it["last_out"], it["min_stock"],
+                   f"{it['safety_level']:g} {it['safety_unit']} ({it['safety_from']})" if it["safety_level"] else None,
+                   "BELOW" if it["low"] else None, it["raw_material"], it["spec"], it["cut_mm"], it["kg_pp"],
                    it["supplier"], it["used_in"], it["other_names"], it["source"], it["note"]])
-    for i, w in enumerate((16, 30, 16, 12, 9, 9, 12, 10, 10, 10, 12, 12, 9, 28, 26, 10, 10, 24, 40, 24, 22, 24)):
+    for i, w in enumerate((16, 30, 16, 12, 9, 9, 12, 10, 10, 10, 12, 12, 9, 30, 10, 28, 26, 10, 10, 24, 40, 24, 22, 24)):
         ws.column_dimensions[ws.cell(1, i + 1).column_letter].width = w
     ws.freeze_panes = "C2"
     ws.auto_filter.ref = ws.dimensions

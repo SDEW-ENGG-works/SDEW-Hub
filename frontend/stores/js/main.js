@@ -3,7 +3,7 @@ const ST = { meta: null, stock: {}, today: [], reg: [], cur: null, edit: null };
 const SC = { check: null, list: [], cur: null, rep: null, tab: 'short' };
 const $ = id => document.getElementById(id);
 const VIEWS = ['entry', 'stock', 'master', 'tally', 'requests', 'register', 'schedule', 'data'];
-const MS = { items: [], kind: '', cur: null };
+const MS = { items: [], kind: '', cur: null, below: false };
 const UNITS = ['nos', 'kgs', 'mtrs'];
 const n0 = v => (v === null || v === undefined || v === '') ? '' : (Math.round(v * 1000) / 1000).toLocaleString('en-IN');
 const r0 = v => (v === null || v === undefined || v === '') ? '' : Math.round(v).toLocaleString('en-IN');
@@ -150,28 +150,32 @@ async function saveCount() {
 const MS_FIELDS = ['part_no', 'name', 'kind', 'unit', 'raw_material', 'spec', 'cut_mm', 'kg_pp', 'supplier', 'min_stock', 'other_names', 'note'];
 async function loadMaster() {
     let d;
-    try { d = await api(`/api/stores/master?q=${encodeURIComponent($('ms-q').value.trim())}&kind=${encodeURIComponent(MS.kind)}`); }
+    try { d = await api(`/api/stores/master?q=${encodeURIComponent($('ms-q').value.trim())}&kind=${encodeURIComponent(MS.kind)}&below=${MS.below}`); }
     catch (e) { return showToast(e.message, 'danger'); }
     MS.items = d.items;
     const total = Object.values(d.kinds).reduce((a, k) => a + k.n, 0);
     $('master-n').textContent = total;
     $('ms-kinds').innerHTML = [['', `All (${total})`], ...Object.entries(d.kinds).map(([k, v]) => [k, `${v.name} (${v.n})`])]
-        .map(([k, l]) => `<button class="st-chip ${MS.kind === k ? 'on' : ''}" onclick="MS.kind='${k}';loadMaster()">${esc(l)}</button>`).join('');
+        .map(([k, l]) => `<button class="st-chip ${MS.kind === k && !MS.below ? 'on' : ''}" onclick="MS.kind='${k}';MS.below=false;loadMaster()">${esc(l)}</button>`).join('')
+        + `<button class="st-chip st-chip-warn ${MS.below ? 'on' : ''}" onclick="MS.below=!MS.below;MS.kind='';loadMaster()">Below safety stock (${d.below || 0})</button>`;
+    const sf = d.safety || {};
+    $('ms-safety').innerHTML = `Safety stock: <b>${n0(sf.pct)}%</b> of ${sf.schedules && sf.schedules.length ? `${esc(sf.month || '')}'s need (${esc(sf.schedules.join(', '))})` : `the month's need (no schedule for ${esc(sf.month || 'this month')} yet)`}, for raw material and bought-out parts; an item's own min stock wins where it is more. Items in red hold less.`;
     const show = d.items.slice(0, 1000);
-    $('ms-table').innerHTML = `<thead><tr><th>Part no / item</th><th>Name</th><th>Kind</th><th class="num">In stores now</th><th class="num">Opening</th>
+    $('ms-table').innerHTML = `<thead><tr><th>Part no / item</th><th>Name</th><th>Kind</th><th class="num">In stores now</th><th class="num">Safety stock</th><th class="num">Opening</th>
         <th class="num">Came in</th><th class="num">Given out</th><th>Last in / out</th><th>Raw material</th><th class="num">Cut mm</th><th class="num">Kg/pc</th>
         <th>Used in</th><th>Supplier</th><th></th></tr></thead><tbody>`
         + (show.map(it => `<tr class="${it.low ? 'st-neg' : ''}"><td><a href="#" onclick="openItem(${jsArg(it.item_key)});return false;"><b>${esc(it.part_no || it.item_key)}</b></a></td>
             <td>${esc(it.name || '')}${it.other_names ? `<div class="hint no-margin">${esc(it.other_names)}</div>` : ''}</td>
             <td><span class="st-k ${it.kind === 'BOUGHT' ? 'out' : it.kind === 'RAW' ? 'open' : it.kind === 'NEW' ? 'count' : 'in'}">${esc(it.kind_name)}</span></td>
-            <td class="num strong">${esc(units(it.stock))}${it.low ? ' <span class="st-red">low</span>' : ''}</td>
+            <td class="num strong">${esc(units(it.stock))}${it.low ? ' <span class="st-red">below</span>' : ''}</td>
+            <td class="num" title="${esc(it.safety_from || '')}">${it.safety_level ? `${n0(it.safety_level)} ${esc(it.safety_unit === 'Kgs' ? 'Kgs' : 'Nos')}` : ''}</td>
             <td class="num">${it.opening ? r0(it.opening) : ''}</td><td class="num">${it.came_in ? r0(it.came_in) : ''}</td><td class="num">${it.given_out ? r0(it.given_out) : ''}</td>
             <td class="hint no-margin">${dmy(it.last_in)}${it.last_out ? ' / ' + dmy(it.last_out) : ''}</td>
             <td class="hint no-margin st-clip" title="${esc(it.raw_material || '')}">${esc(it.raw_material || '')}</td><td class="num">${it.cut_mm ?? ''}</td><td class="num">${it.kg_pp ?? ''}</td>
             <td class="hint no-margin st-clip" title="${esc(it.used_in || '')}">${esc(it.used_in || '')}</td>
             <td class="hint no-margin st-clip" title="${esc(it.supplier || '')}">${esc(it.supplier || '')}</td>
             <td><button class="btn btn-outline btn-sm" onclick="openMasterEdit(${jsArg(it.item_key)})">Change</button></td></tr>`).join('')
-            || '<tr><td colspan="14" class="muted-cell">Nothing here.</td></tr>') + '</tbody>';
+            || `<tr><td colspan="15" class="muted-cell">${MS.below ? 'Nothing below its safety stock.' : 'Nothing here.'}</td></tr>`) + '</tbody>';
     $('ms-foot').textContent = `${d.count} item${d.count === 1 ? '' : 's'}${d.count > 1000 ? ' (first 1000 shown; search or Download Excel for all)' : ''}`;
 }
 
@@ -309,6 +313,7 @@ function repParams() {
     const p = new URLSearchParams();
     if ($('rep-month').value) p.set('month', $('rep-month').value);
     if ($('rep-allow').value !== '') p.set('allowance', $('rep-allow').value);
+    if ($('rep-safety').value !== '') p.set('safety', $('rep-safety').value);
     return p.toString();
 }
 
@@ -318,6 +323,8 @@ async function loadReport() {
     try { d = await api(`/api/stores/schedules/${SC.cur.id}/report?${repParams()}`); } catch (e) { return showToast(esc(e.message), 'danger', 7000); }
     SC.rep = d;
     if ($('rep-allow').value === '') $('rep-allow').value = d.allowance_pct;
+    if ($('rep-safety').value === '') $('rep-safety').value = d.safety_pct;
+    $('rep-safety-note').innerHTML = `<b>Safety stock ${n0(d.safety_pct)}%</b>: to buy = needed + safety stock − in stores (raw material and bought-out parts), so ${n0(d.safety_pct)}% of the month's need is still in stores after the month is made. An item's min stock in Master data wins where it is more. The % kept for everyone is set on BOM &amp; data.`;
     const s = d.summary;
     $('rep-title').textContent = `${d.schedule.name} · ${d.month}`;
     $('rep-stats').innerHTML = [
@@ -335,20 +342,20 @@ function drawReport() {
     const cnt = { short: d.child_parts.filter(c => c.short > 0).length, all: d.child_parts.length, rm: d.raw_material.length, mains: d.mains.length,
         needs: d.needs_input.length + d.not_in_bom.length };
     $('rep-tabs').innerHTML = REP_TABS.map(([k, l]) => `<button class="st-chip ${t === k ? 'on' : ''}" onclick="SC.tab='${k}';drawReport()">${l} (${cnt[k]})</button>`).join('');
-    const childRows = list => '<thead><tr><th>Child part</th><th>Name</th><th>How we get it</th><th class="num">Needed</th><th class="num">In stores</th><th class="num">Still required</th><th>Used in</th><th>Made from</th></tr></thead><tbody>'
+    const childRows = list => `<thead><tr><th>Child part</th><th>Name</th><th>How we get it</th><th class="num">Needed</th><th class="num" title="Bought-out parts only: made parts carry it in their raw material">Safety stock ${n0(d.safety_pct)}%</th><th class="num">In stores</th><th class="num">Still required / to order</th><th>Used in</th><th>Made from</th></tr></thead><tbody>`
         + (list.map(c => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.name || '')}</td><td>${c.bought_out ? '<span class="st-k out">Bought out</span>' : 'Made from our raw material'}</td>
-            <td class="num">${r0(c.need)}</td><td class="num">${r0(c.in_stores)}</td><td class="num strong ${c.short > 0 ? 'st-red' : ''}">${r0(c.short)}</td>
+            <td class="num">${r0(c.need)}</td><td class="num">${c.safety != null ? r0(c.safety) : '<span class="muted" title="in its raw material">–</span>'}</td><td class="num">${r0(c.in_stores)}</td><td class="num strong ${c.short > 0 ? 'st-red' : ''}">${r0(c.short)}</td>
             <td class="hint no-margin">${esc(c.used_in.join('; '))}</td><td class="hint no-margin">${esc(c.made_from || '')}</td></tr>`).join('')
-            || '<tr><td colspan="8" class="muted-cell">Nothing here.</td></tr>') + '</tbody>';
+            || '<tr><td colspan="9" class="muted-cell">Nothing here.</td></tr>') + '</tbody>';
     let h;
     if (t === 'short') h = childRows(d.child_parts.filter(c => c.short > 0));
     else if (t === 'all') h = childRows(d.child_parts);
     else if (t === 'rm') h = `<thead><tr><th>Raw material</th><th>Type</th><th class="num">Pieces</th><th class="num">Metres +${d.allowance_pct}%</th><th class="num">Kg needed +${d.allowance_pct}%</th>
-        <th class="num">Kg in stores</th><th class="num">Kg to buy</th><th class="num">Bought length (mm) / sheet</th><th class="num">Lengths / sheets to buy</th><th>Note</th></tr></thead><tbody>`
+        <th class="num">Safety stock ${n0(d.safety_pct)}% (kg)</th><th class="num">Kg in stores</th><th class="num">Kg to buy</th><th class="num">Bought length (mm) / sheet</th><th class="num">Lengths / sheets to buy</th><th>Note</th></tr></thead><tbody>`
         + (d.raw_material.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.type)}</td><td class="num">${r0(r.pieces)}</td><td class="num">${n0(r.metres)}</td>
-            <td class="num">${n0(r.kg)}</td><td class="num">${n0(r.in_stores_kg)}</td><td class="num strong">${n0(r.to_buy_kg)}</td><td class="num">${r.sheet ? esc(r.sheet) : r0(r.std_len)}</td>
-            <td class="num strong">${r.lengths ?? ''}</td><td class="hint no-margin">${r.sheet_kg ? `${r.sheets_in_stores ? r.sheets_in_stores + ' sheet(s) in stores' : 'no sheets in stores'}${r.no_kg ? ` · ${r.no_kg} part(s) cut by the supplier from whole sheets` : ''}` : `${r.no_kg ? `${r.no_kg} part(s) without kg · ` : ''}${r.from_cutting ? 'cutting details' : ''}`}</td></tr>`).join('')
-            || '<tr><td colspan="10" class="muted-cell">No raw material needed.</td></tr>') + '</tbody>';
+            <td class="num">${n0(r.kg)}</td><td class="num">${n0(r.safety_kg)}</td><td class="num">${n0(r.in_stores_kg)}</td><td class="num strong">${n0(r.to_buy_kg)}</td><td class="num">${r.sheet ? esc(r.sheet) : r0(r.std_len)}</td>
+            <td class="num strong" title="${esc(r.lengths_note || '')}">${r.lengths ?? ''}</td><td class="hint no-margin">${r.sheet_kg ? `${r.sheets_in_stores ? r.sheets_in_stores + ' sheet(s) in stores' : 'no sheets in stores'}${r.no_kg ? ` · ${r.no_kg} part(s) cut by the supplier from whole sheets` : ''}` : `${r.no_kg ? `${r.no_kg} part(s) without kg · ` : ''}${r.from_cutting ? 'cutting details' : ''}`}</td></tr>`).join('')
+            || '<tr><td colspan="11" class="muted-cell">No raw material needed.</td></tr>') + '</tbody>';
     else if (t === 'mains') h = '<thead><tr><th>Main part</th><th>Name</th><th class="num">Planned</th><th class="num">In stores</th><th class="num">To make</th><th>BOM</th></tr></thead><tbody>'
         + d.mains.map(x => `<tr><td><b>${esc(x.part)}</b></td><td>${esc(x.name || '')}</td><td class="num">${r0(x.planned)}</td><td class="num">${r0(x.in_stores)}</td>
             <td class="num strong">${r0(x.to_make)}</td><td>${x.in_bom ? '' : '<span class="st-red">not in the BOM</span>'}</td></tr>`).join('') + '</tbody>';
@@ -387,6 +394,7 @@ async function loadData() {
         ['Cutting details', d.cutting ? `${d.cutting} child parts` : 'not loaded', !d.cutting]]
         .map(([k, v, hot]) => `<div class="st-stat ${hot ? 'hot' : ''}"><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('');
     $('allow').value = d.allowance_pct;
+    $('safety').value = d.safety_pct;
     loadSeeds();
     if (!$('op-date').value) $('op-date').value = today();
     $('rm-table').innerHTML = '<thead><tr><th>Raw material</th><th>Type</th><th class="num">Kg per metre</th><th>Bought length (mm)</th></tr></thead><tbody>'
@@ -447,6 +455,10 @@ async function uploadSeeds() {
 
 async function saveRm(name, v) {
     try { await apiJson('/api/stores/rm', 'PUT', { name, std_len: v }); showToast(`${esc(name)}: ${v} mm`, 'success'); } catch (e) { showToast(esc(e.message), 'danger'); }
+}
+
+async function saveSafety() {
+    try { await apiJson('/api/stores/settings', 'PUT', { safety_pct: $('safety').value }); showToast(`Safety stock ${esc($('safety').value)}% saved (Stores and Production)`, 'success'); } catch (e) { showToast(esc(e.message), 'danger'); }
 }
 
 async function saveAllowance() {

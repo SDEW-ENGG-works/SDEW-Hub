@@ -529,14 +529,14 @@ def _stores_id(sid):
     return s
 
 
-def procure(sid, allowance_pct=None):
+def procure(sid, allowance_pct=None, safety=None):
     s = _stores_id(sid)
-    r = SS.report(s["stores_sched_id"], s["month"], allowance_pct)
+    r = SS.report(s["stores_sched_id"], s["month"], allowance_pct, safety)
     r["production"] = dict(id=s["id"], month=s["month"], plant=s["plant"], month_label=mon_label(s["month"]), version=s["version"],
                            status=s["status"])
     return r
 
 
-def procure_xlsx(sid, allowance_pct=None):
+def procure_xlsx(sid, allowance_pct=None, safety=None):
     s = _stores_id(sid)
-    return SS.report_xlsx(s["stores_sched_id"], s["month"], allowance_pct)
+    return SS.report_xlsx(s["stores_sched_id"], s["month"], allowance_pct, safety)

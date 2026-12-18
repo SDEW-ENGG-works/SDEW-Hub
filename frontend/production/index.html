@@ -281,7 +281,10 @@
                 <details class="pr-more">
                     <summary>More options</summary>
                     <div class="st-filters"><label>Cutting allowance % (extra raw material for cutting loss) <input type="number" id="pc-allow" min="0" max="50" step="0.5" style="width:5rem" onchange="loadProcure()"></label></div>
+                    <div class="st-filters"><label>Safety stock % (of the month's need, always kept in stores) <input type="number" id="pc-safety" min="0" max="100" step="1" style="width:5rem" onchange="loadProcure()"></label>
+                        <button class="btn btn-outline btn-sm" onclick="saveSafety()" title="Use this % from now on, in Production and Stores, for everyone">Keep this % for everyone</button></div>
                 </details>
+                <p class="hint pr-safety-note" id="pc-safety-note"></p>
                 <div class="st-stats" id="pc-stats"></div>
             </div>
             <div class="st-chips" id="pc-tabs"></div>

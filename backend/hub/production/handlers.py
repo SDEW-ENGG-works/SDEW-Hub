@@ -13,7 +13,7 @@
   POST   /api/production/schedules/<id>/release        to the Stores app
   POST   /api/production/schedules/<id>/new-version    draft copy of a released version
   GET    /api/production/schedules/<id>.xlsx
-  GET    /api/production/schedules/<id>/procure?allowance=       parts / raw material to procure (Stores report)
+  GET    /api/production/schedules/<id>/procure?allowance=&safety=     parts / raw material to procure (Stores report)
   GET    /api/production/schedules/<id>/procure.xlsx?allowance=
   POST   /api/production/tafe/sheets                   {name, data, plant, save} a file with one sheet per month
   GET    /api/production/supply?plant=&from=&to=&part=&which=latest|first   schedule vs DR vs supplied, by month / part
@@ -100,12 +100,12 @@ def sched_xlsx(req):
 
 @route("GET", r"/api/schedules/(?P<id>\d+)/procure\.xlsx")
 def procure_xlsx(req):
-    return _file(*_err(service.procure_xlsx, int(req.params["id"]), req.arg("allowance") or None))
+    return _file(*_err(service.procure_xlsx, int(req.params["id"]), req.arg("allowance") or None, req.arg("safety") or None))
 
 
 @route("GET", r"/api/schedules/(?P<id>\d+)/procure")
 def procure(req):
-    return _err(service.procure, int(req.params["id"]), req.arg("allowance") or None)
+    return _err(service.procure, int(req.params["id"]), req.arg("allowance") or None, req.arg("safety") or None)
 
 
 @route("GET", r"/api/schedules/(?P<id>\d+)")
