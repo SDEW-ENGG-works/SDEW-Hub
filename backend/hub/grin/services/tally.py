@@ -359,7 +359,27 @@ def is_sales(inv, parties):
     t = (inv.get("vtype") or "").lower()
     if t and "sales" not in t and "invoice" not in t and "tax" not in t:
         return False
+    if "order" in t or "quotation" in t or "proforma" in t:
+        return False                      # a Sales Order / quotation / proforma is not an invoice
     return inv["party"] in parties if parties else True
+
+
+def sales_order_keys():
+    """inv_keys that are only Sales Orders (or quotations / proformas) in Tally, with no Sales voucher of that
+    number. Pulls made before the order filter stored them as invoices: the GRIN status leaves them out."""
+    from ..db import rows
+    try:
+        got = rows("SELECT vno, vtype FROM gp_tally_vouchers WHERE COALESCE(cancelled,0)=0")
+    except Exception:  # noqa: BLE001
+        return set()
+    orders, sales = set(), set()
+    for r in got:
+        t = (r["vtype"] or "").lower()
+        if "order" in t or "quotation" in t or "proforma" in t:
+            orders.add(inv_key(r["vno"]))
+        elif "sales" in t or "invoice" in t or "tax" in t:
+            sales.add(inv_key(r["vno"]))
+    return orders - sales
 
 
 # ----------------------------------------------------------------------------- storing

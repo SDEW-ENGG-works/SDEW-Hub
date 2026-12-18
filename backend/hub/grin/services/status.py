@@ -75,7 +75,7 @@ def data_dates():
 
 # the tables the Status list is made from: it is made again only when one of them (or the settings) changed
 STATUS_TABLES = ("sales_lines", "gp_tally_lines", "gp_tally_invoices", "gp_register", "grin_lines", "gp_pay_lines",
-                 "gp_pay_files", "gp_mail_invoices", "gp_mails", "gp_notes", "gp_buyers")
+                 "gp_pay_files", "gp_mail_invoices", "gp_mails", "gp_notes", "gp_buyers", "gp_tally_vouchers")
 
 
 def build(as_of=None):
@@ -84,7 +84,7 @@ def build(as_of=None):
     from ...services.cache import cached
     from ..db import get_setting
     as_of = as_of or date.today().isoformat()
-    extra = dict(as_of=as_of, settings=load_settings(), plants=plants(), fetched=get_setting("grin.fetched"), v=2)
+    extra = dict(as_of=as_of, settings=load_settings(), plants=plants(), fetched=get_setting("grin.fetched"), v=3)
     return cached(f"grin.status.{as_of}", STATUS_TABLES, lambda: _build(as_of), extra)
 
 
@@ -125,8 +125,10 @@ def _build(as_of):
     tl = defaultdict(list)
     for x in rows("SELECT * FROM gp_tally_lines ORDER BY inv_key, seq"):
         tl[x["inv_key"]].append(x)
+    from .tally import sales_order_keys
+    orders_only = sales_order_keys()
     for t in rows("SELECT * FROM gp_tally_invoices"):
-        if t["party"] not in by_party:
+        if t["party"] not in by_party or t["inv_key"] in orders_only:
             continue
         r = rec(t["inv_key"], t["inv_no"], t["inv_date"], t["party"])
         r.update(inv_no=t["inv_no"], inv_date=t["inv_date"] or r["inv_date"], party=t["party"])
