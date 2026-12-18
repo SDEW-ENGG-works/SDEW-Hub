@@ -326,6 +326,11 @@ def dc_save(req):
         text = gzip.decompress(base64.b64decode(b["gz"])).decode("utf-8", errors="replace")
     r = dc.save(text, b.get("from") or "", b.get("to") or "")
     if r.get("ok"):
+        try:
+            from ..dc.masters import fill_descr
+            fill_descr()
+        except Exception:  # noqa: BLE001
+            pass
         service.log_event("Pulled DC from Tally", f"{b.get('from')} to {b.get('to')}: {r.get('dcs', 0)} DC(s)")
     return r
 

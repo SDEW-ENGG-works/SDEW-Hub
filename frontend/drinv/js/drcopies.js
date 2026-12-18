@@ -41,8 +41,14 @@ function renderDrCopies() {
     const chip = (grp, k, label) => `<button class="dc-chip ${DRC[grp] === k ? 'on' : ''}" onclick="DRC.${grp}='${k}';renderDrCopies()">${label}</button>`;
     drcEl('drc-plants').innerHTML = chip('plant', '', 'All plants') + DRC.data.plants.map(p =>
         chip('plant', p, `${esc(p)} <b>${todo.filter(d => d.plant === p).length}</b>`)).join('');
-    drcEl('drc-show').innerHTML = chip('open', 'sent', `Sent to Tally <b>${all.filter(d => d.sent && drcInDates(d.sent_date)).length}</b>`) + chip('open', 'pending', 'Pending DRs') + chip('open', 'all', 'All DRs') + ' '
-        + chip('show', 'todo', `Not printed <b>${todo.length}</b>`) + chip('show', 'done', 'Printed') + chip('show', 'all', 'All');
+    // every chip shows how many DRs it would list (with the plant and the other chip group as they are)
+    const inOpen = (d, o) => o === 'all' || (o === 'sent' ? d.sent && drcInDates(d.sent_date) : d.pending);
+    const inShow = (d, s) => s === 'all' || (s === 'todo') === !d.printed_at;
+    const nOpen = o => all.filter(d => (!DRC.plant || d.plant === DRC.plant) && inOpen(d, o) && inShow(d, DRC.show)).length;
+    const nShow = s => all.filter(d => (!DRC.plant || d.plant === DRC.plant) && inOpen(d, DRC.open) && inShow(d, s)).length;
+    drcEl('drc-show').innerHTML = chip('open', 'sent', `Sent to Tally <b>${nOpen('sent')}</b>`) + chip('open', 'pending', `Pending DRs <b>${nOpen('pending')}</b>`)
+        + chip('open', 'all', `All DRs <b>${nOpen('all')}</b>`) + ' '
+        + chip('show', 'todo', `Not printed <b>${nShow('todo')}</b>`) + chip('show', 'done', `Printed <b>${nShow('done')}</b>`) + chip('show', 'all', `All <b>${nShow('all')}</b>`);
     const ticked = list.filter(d => DRC.ticked.has(d.dr_no));
     drcEl('drc-sel').textContent = (ticked.length ? `${ticked.length} DR(s) ticked · ` : '')
         + (DRC.data.fetched ? `Pending DRs read from TAFE Channel ${when(DRC.data.fetched)}` : '');
@@ -53,7 +59,7 @@ function renderDrCopies() {
         <th>DR no</th><th>Issued</th><th>Plant</th><th>Parts</th><th>Status</th><th>Invoice</th><th>Printed</th><th></th></tr></thead><tbody>`
         + (list2.map(d => `<tr class="${d.printed_at ? 'stk-done' : ''}">
         <td><input type="checkbox" ${DRC.ticked.has(d.dr_no) ? 'checked' : ''} onchange="drcTick('${esc(d.dr_no)}',this.checked)"></td>
-        <td><b>${esc(d.dr_no)}</b>${d.source === 'upload' ? '<div class="di-small">from the uploaded DR</div>' : ''}</td>
+        <td><b>${esc(d.dr_no)}</b>${d.source === 'upload' ? `<div class="di-small">${/^MAN/i.test(d.dr_no) ? 'manual DR (filled from the invoice)' : 'from the uploaded DR'}</div>` : ''}</td>
         <td style="white-space:nowrap">${dmy(d.issue_date || '')}</td><td>${esc(d.plant)}</td><td>${lines(d)}</td>
         <td class="di-small">${esc(d.status)}</td><td>${d.sent_invoices.length ? d.sent_invoices.map(i => `<b>${esc(i.inv_no)}</b> <span class="di-small">${dmy(i.inv_date || '')} · in Tally</span>`).join('<br>') : d.invoices.map(esc).join(', ')}</td>
         <td class="di-small">${d.printed_at ? `${esc(when(d.printed_at))}<div>${esc(d.printed_by || '')}${d.prints > 1 ? ` · ${d.prints} times` : ''}</div>` : ''}</td>

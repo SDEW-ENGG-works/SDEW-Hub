@@ -389,7 +389,7 @@ MIGRATIONS = [
     ("ps_runs", "lines", "BLOB"),
     ("activity", "user", "TEXT"),
     ("backups", "cloud", "TEXT"),
-    ("tafe_drs", "dep_at", "TEXT"), ("tafe_drs", "arr_at", "TEXT"),
+    ("tafe_drs", "dep_at", "TEXT"), ("tally_dc_lines", "descr", "TEXT"), ("tafe_drs", "arr_at", "TEXT"),
     ("m_po_lines", "basic", "REAL"), ("m_po_lines", "freight", "REAL"), ("m_po_lines", "packing", "REAL"),
     # Tally live (grin/services/tally_live.py): Tally's change number of each voucher, and vouchers gone from Tally
     ("gp_tally_vouchers", "alter_id", "INTEGER"), ("gp_tally_vouchers", "deleted", "INTEGER DEFAULT 0"),

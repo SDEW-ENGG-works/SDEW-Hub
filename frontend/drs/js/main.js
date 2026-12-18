@@ -40,14 +40,17 @@ function render() {
                 const sq = a => q0(a.reduce((x, r) => x + (r.qty || 0), 0));
                 const td = (d.daily || []).filter(x => x.date === t && (!key || x.plant === key));
                 const iss = td.reduce((a, x) => a + x.drs, 0), dn = iss - tn.filter(r => !r.hub_done).length, pc = iss ? Math.round(100 * dn / iss) : 0;
-                return `<div class="dr-split"><span title="Today's DRs still pending / issued today"><small>Today · ${dmy(t).slice(0, 5)}</small><b>${tn.length}<var class="of">/${iss}</var></b><em>${sq(tn)} nos · <var class="pc ${pc >= 100 ? 'full' : ''}">${dn} done · ${pc}%</var></em></span><i>+</i>
+                return `<div class="dr-split"><span title="Today's DRs still pending / issued today"><small>Today · ${dmy(t).slice(0, 5)}</small><b>${tn.length}<var class="of">/${iss}</var></b><em>${sq(tn)} nos · <var class="pc ${pc >= 100 ? 'full' : ''}" title="Of the ${iss} DRs TAFE issued today, ${dn} are invoiced (TAFE updated, or sent to Tally from DR → Invoice)">${iss ? `${dn} of today's invoiced · ${pc}%` : 'no DR today'}</var></em></span><i>+</i>
                     <span><small>Old</small><b>${on.length}</b><em>${sq(on)} nos</em></span><i>=</i>
                     <span class="tot"><small>Total</small><b>${ls.length}</b><em>${sq(ls)} nos</em></span></div>` + (() => {
                     // invoiced from DR -> Invoice but TAFE Channel still shows them pending: what is really left to invoice
                     const hd = ls.filter(r => r.hub_done), left = ls.filter(r => !r.hub_done);
+                    const it = Object.entries(d.inv_today || {}).filter(([k]) => !key || k === key)
+                        .reduce((a, [, x]) => ({ drs: a.drs + x.drs, manual: a.manual + x.manual }), { drs: 0, manual: 0 });
                     return `<div class="dr-left" title="TAFE's pending count minus the DRs already invoiced and sent to Tally from DR → Invoice">
                         <span><small>Invoiced in hub</small><b>${hd.length}</b><em>${sq(hd)} nos · TAFE not updated yet</em></span><i>→</i>
-                        <span class="tot"><small>Still to invoice</small><b>${left.length}</b><em>${sq(left)} nos</em></span></div>`;
+                        <span class="tot"><small>Still to invoice</small><b>${left.length}</b><em>${sq(left)} nos</em></span>
+                        <span class="today" title="Invoices sent to Tally today from DR → Invoice, for DRs of any date"><small>Invoiced today</small><b>${it.drs}</b><em>DR${it.drs === 1 ? '' : 's'}${it.manual ? ` + ${it.manual} manual DR${it.manual === 1 ? '' : 's'}` : ''} sent to Tally today (DRs of any date)</em></span></div>`;
                 })();
             })()}
             <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs read${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}${p.lr_wait ? ` · ${p.lr_wait} invoiced, waiting for LR (not counted)` : ''}${p.hub_done ? ` · includes ${p.hub_done} already invoiced from DR → Invoice (TAFE still shows them pending; left out of the PEN sheet)` : ''}</div>
@@ -66,7 +69,8 @@ function render() {
         all.hub_done = (all.hub_done || 0) + (p.hub_done || 0);
     });
     // MDU and DBR always; the other plants once TAFE Channel has DRs for them
-    const keys = (d.order || ['MDU', 'DBR']).filter(k => ['MDU', 'DBR'].includes(k) || by[k]);
+    const keys = (d.order || ['MDU', 'DBR']).filter(k => ['MDU', 'DBR'].includes(k) || by[k] || (d.inv_today || {})[k]);
+    Object.keys(d.inv_today || {}).forEach(k => { if (!keys.includes(k) && k !== '?') keys.push(k); });   // e.g. SBM: manual DRs only
     const lab = d.labels || {};
     document.getElementById('dr-cards').innerHTML = card('', `Total (${keys.join(' + ')})`, all) +
         keys.map(k => card(k, `${k} · ${lab[k] || ''}`, by[k] || {})).join('');

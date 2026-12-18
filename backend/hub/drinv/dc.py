@@ -102,6 +102,8 @@ def parse(text):
             lines.append(dict(seq=i, item=item, part=(re.match(r"\s*([0-9A-Z]{5,})", item.upper()) or [None, ""])[1],
                               qty=_num(qty_s), unit=unit, rate=_num(_t(b, "RATE")), amount=abs(_num(_t(b, "AMOUNT"))),
                               godown=_t(b, "GODOWNNAME"),
+                              descr=" ".join(html.unescape(x).strip() for x in re.findall(
+                                  r"<BASICUSERDESCRIPTION>(.*?)</BASICUSERDESCRIPTION>", b, re.S) if x.strip()),
                               order_no="" if "applicable" in order.lower() else order))
         d["lines"] = lines
         d["qty"] = sum(x["qty"] for x in lines)
@@ -133,10 +135,10 @@ def save(text, d1, d2):
             "pieces", "packages", "total_nos", "title", "party_name", "po_no", "qty", "amount", "alter_id"]
     con.executemany(f"INSERT OR REPLACE INTO tally_dc({','.join(cols)}, pulled_at) VALUES({','.join('?' * len(cols))},?)",
                     [tuple(x[c] for c in cols) + (now,) for x in dcs])
-    con.executemany("INSERT OR REPLACE INTO tally_dc_lines(vkey, seq, item, part, qty, unit, rate, amount, godown, order_no) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
+    con.executemany("INSERT OR REPLACE INTO tally_dc_lines(vkey, seq, item, part, qty, unit, rate, amount, godown, order_no, "
+                    "descr) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                     [(x["vkey"], ln["seq"], ln["item"], ln["part"], ln["qty"], ln["unit"], ln["rate"], ln["amount"],
-                      ln["godown"], ln["order_no"]) for x in dcs for ln in x["lines"]])
+                      ln["godown"], ln["order_no"], ln.get("descr") or "") for x in dcs for ln in x["lines"]])
     con.commit()
     return dict(ok=True, dcs=len(dcs), lines=sum(len(x["lines"]) for x in dcs), replaced=len(old),
                 with_fields=sum(1 for x in dcs if x["pieces"] or x["packages"] or x["total_nos"]))

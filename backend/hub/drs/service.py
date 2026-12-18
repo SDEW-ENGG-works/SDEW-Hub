@@ -222,7 +222,7 @@ def _age(iso, today):
 def summary():
     """Per plant: pending DR count, quantity, by status, by age, by part; and the pending lines."""
     from ..services.cache import cached
-    return cached("drs.summary", ("tafe_drs", "drinv_drafts"), _summary, extra=date.today().isoformat() + "|v8")
+    return cached("drs.summary", ("tafe_drs", "drinv_drafts"), _summary, extra=date.today().isoformat() + "|v9")
 
 
 def _summary():
@@ -280,6 +280,17 @@ def _summary():
                             order_no=r["order_no"], part=r["part"], part_name=r["part_name"], bin=r["bin"],
                             unit_size=r["unit_size"], req_units=r["req_units"], qty=r["qty"], status=st,
                             delivery_type=r["delivery_type"], arrival=r["arrival"], age=age, hub_done=inv_hub))
+    # invoices sent to Tally today from DR -> Invoice, per plant: TAFE DRs and manual DRs (MAN..), whatever day
+    # the DR was issued - "invoiced today" on the cards (18 Dec 2026: DBR 22 + 3 manual, SBM 3)
+    inv_today = {}
+    try:
+        for r in rows("SELECT plant, dr_no, part, qty FROM drinv_drafts WHERE status='sent' AND inv_date=?",
+                      (today.isoformat(),)):
+            x = inv_today.setdefault(r["plant"] or "?", dict(drs=0, manual=0, qty=0.0))
+            x["manual" if (r["dr_no"] or "").upper().startswith("MAN") or not r["dr_no"] else "drs"] += 1
+            x["qty"] += r["qty"] or 0
+    except Exception:  # noqa: BLE001
+        pass
     out = []
     for k in PLANTS + tuple(x for x in plants if x not in PLANTS):
         if k in plants:
@@ -288,7 +299,7 @@ def _summary():
             out.append(p)
     tot = dict(pending=sum(p["pending"] for p in out), pending_qty=sum(p["pending_qty"] for p in out),
                drs=sum(p["drs"] for p in out))
-    return dict(plants=out, total=tot, pending=pending, statuses=list(PENDING), days=DAYS, labels=LABELS,
+    return dict(plants=out, total=tot, pending=pending, inv_today=inv_today, statuses=list(PENDING), days=DAYS, labels=LABELS,
                 order=list(PLANTS), daily=sorted(daily.values(), key=lambda x: (x["date"], x["plant"])),
                 fetched=get_setting("drs.fetched"), stale_hours=STALE_HOURS,
                 since=_since(pending, today), window=(today - timedelta(days=DAYS - 1)).isoformat(),

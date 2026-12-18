@@ -48,6 +48,9 @@
 .dr-left em { font-style: normal; font-size: .7rem; color: #64748b; }
 .dr-left i { font-style: normal; font-weight: 700; color: #86efac; }
 .dr-left .tot b { color: #b45309; font-size: 1.3rem; }
+.dr-left { display: grid; grid-template-columns: 1fr auto 1fr; }
+.dr-left .today { grid-column: 1 / -1; flex-direction: row !important; align-items: baseline; gap: .45rem; padding-top: .3rem; border-top: 1px dashed #bbf7d0; }
+.dr-left .today b { color: #0369a1; font-size: 1rem; }
 
 .btn-sm { padding: .25rem .65rem; font-size: .78rem; }
 

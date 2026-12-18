@@ -162,7 +162,7 @@ async function partyPicked(keep) {
     if (keep !== true || !$('f-address').value) $('f-address').value = p.address || $('f-address').value;
     if (keep !== true || !$('f-gstin').value) $('f-gstin').value = p.gstin || $('f-gstin').value;
     if (keep !== true) $('f-state').value = p.state || 'Tamil Nadu';
-    if (keep !== true && !$('f-vehicle_no').value && p.last.vehicle_no) $('f-vehicle_no').value = p.last.vehicle_no;
+    // the vehicle number is typed for each DC (not copied from the party's last DC)
     if (keep !== true && !p.address && !$('f-address').value && DC.toasted !== name) (DC.toasted = name, showToast('New address for this party: type it once, it is kept for the next DC.', 'info'));
 }
 

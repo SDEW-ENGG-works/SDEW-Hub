@@ -110,9 +110,9 @@ def items(q="", party_name="", limit=30):
     cond = " AND ".join(["UPPER(item) LIKE ?"] * len(words))
     args = tuple(f"%{w}%" for w in words)
     found = {}
-    for r in rows(f"SELECT l.item, l.unit, l.rate, d.vdate, d.party FROM tally_dc_lines l JOIN tally_dc d ON d.vkey=l.vkey "
+    for r in rows(f"SELECT l.item, l.unit, l.rate, l.descr, d.vdate, d.party FROM tally_dc_lines l JOIN tally_dc d ON d.vkey=l.vkey "
                   f"WHERE {cond.replace('item', 'l.item')} ORDER BY d.vdate", args):
-        _seen(found, r["item"], r["unit"], r["rate"], r["vdate"], r["party"], "", party_name)
+        _seen(found, r["item"], r["unit"], r["rate"], r["vdate"], r["party"], r.get("descr") or "", party_name)
     for d in rows(f"SELECT dc_date, party, lines FROM dc_notes WHERE status<>'cancelled' AND "
                   f"{cond.replace('item', 'lines')} ORDER BY dc_date", args):
         for ln in json.loads(d["lines"] or "[]"):

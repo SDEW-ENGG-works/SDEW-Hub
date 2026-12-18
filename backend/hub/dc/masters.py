@@ -83,7 +83,7 @@ def listing():
 
 def _clean(b):
     d = {k: str(b.get(k) or "").strip() for k in COLS}
-    d["item"] = re.sub(r"\s+", " ", d["item"])
+    d["item"] = re.sub(r"[\r\n\t]+", " ", d["item"]).strip()     # spaces kept: Tally's stock item names have them
     d["unit"] = d["unit"].upper()
     d["rate"] = _num(b.get("rate"))
     if not d["item"]:
@@ -133,6 +133,9 @@ def _upsert(con, d, source, overwrite=True):
                     "VALUES(?,?,?,?,?,?,?,?,?)", [d.get(k) for k in COLS] + [source, _user(), _now()])
         return "added"
     if not overwrite:
+        if d.get("descr") and not old["descr"]:      # a description read from Tally later: fill the empty one
+            con.execute("UPDATE dc_items SET descr=? WHERE id=?", (d["descr"], old["id"]))
+            return "updated"
         return "same"
     new = {k: (d.get(k) if d.get(k) not in (None, "") else old[k]) for k in COLS if k != "item"}
     if all(new[k] == old[k] for k in new):
@@ -146,21 +149,31 @@ def from_history():
     """Copy every item used on a past DC (Tally or hub) that the master doesn't have, with its last party, unit
     and rate. Items already in the master are left as they are."""
     last = {}
-    for r in rows("SELECT l.item, l.unit, l.rate, d.vdate AS at, d.party FROM tally_dc_lines l "
+    for r in rows("SELECT l.item, l.unit, l.rate, l.descr, d.vdate AS at, d.party FROM tally_dc_lines l "
                   "JOIN tally_dc d ON d.vkey=l.vkey WHERE COALESCE(d.cancelled,0)=0 ORDER BY d.vdate"):
         if r["item"]:
-            last[r["item"].strip()] = dict(item=r["item"].strip(), party=r["party"] or "", unit=(r["unit"] or "").upper(),
-                                           rate=r["rate"], hsn="", descr="")
+            last[r["item"]] = dict(item=r["item"], party=r["party"] or "", unit=(r["unit"] or "").upper(),
+                                   rate=r["rate"], hsn="", descr=r.get("descr") or "")
     for d in rows("SELECT dc_date, party, lines FROM dc_notes WHERE status<>'cancelled' ORDER BY dc_date"):
         for ln in json.loads(d["lines"] or "[]"):
             if ln.get("item"):
-                last[ln["item"].strip()] = dict(item=ln["item"].strip(), party=d["party"] or "", unit=ln.get("unit") or "",
+                last[ln["item"]] = dict(item=ln["item"], party=d["party"] or "", unit=ln.get("unit") or "",
                                                 rate=ln.get("rate"), hsn=ln.get("hsn") or "", descr=ln.get("descr") or "")
     con = get_db()
     n = sum(1 for d in last.values() if _upsert(con, d, "history", overwrite=False) == "added")
     con.commit()
     log("dc", "Items filled from past DCs", f"{n} added")
     return dict(added=n, seen=len(last))
+
+
+def fill_descr():
+    """Master items with no description get the one they last had on a Tally DC (the 2nd line under the item)."""
+    con = get_db()
+    con.execute("UPDATE dc_items SET descr=(SELECT l.descr FROM tally_dc_lines l JOIN tally_dc d ON d.vkey=l.vkey "
+                "WHERE l.item=dc_items.item AND COALESCE(l.descr,'')<>'' ORDER BY d.vdate DESC LIMIT 1) "
+                "WHERE COALESCE(descr,'')='' AND EXISTS(SELECT 1 FROM tally_dc_lines l WHERE l.item=dc_items.item "
+                "AND COALESCE(l.descr,'')<>'')")
+    con.commit()
 
 
 def _table(name, data):
@@ -245,7 +258,19 @@ def search(words, party_name, limit):
         found.append(dict(item=r["item"], unit=r["unit"] or "", rate=r["rate"], descr=r["descr"] or "",
                           hsn=r["hsn"] or "", n=0, mine=mine, last=""))
     found.sort(key=lambda x: (not x["mine"], x["item"]))
-    return found[:limit]
+    found = found[:limit]
+    need = [x["item"] for x in found if not x["descr"]]
+    if need:   # no description in the master: the one the item last had on a Tally DC (e.g. "Each pipe 6 mtrs")
+        try:
+            got = {}
+            for r in rows(f"SELECT l.item, l.descr FROM tally_dc_lines l JOIN tally_dc d ON d.vkey=l.vkey WHERE l.item IN "
+                          f"({','.join('?' * len(need))}) AND COALESCE(l.descr,'')<>'' ORDER BY d.vdate", tuple(need)):
+                got[r["item"]] = r["descr"]
+            for x in found:
+                x["descr"] = x["descr"] or got.get(x["item"], "")
+        except Exception:  # noqa: BLE001
+            pass
+    return found
 
 
 def remember(lines, party_name):

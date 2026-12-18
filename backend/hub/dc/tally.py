@@ -53,7 +53,13 @@ def pull_plan(days=PULL_DAYS):
 
 def pull_save(text, d1, d2):
     from ..drinv import dc
-    return dc.save(text, d1, d2)
+    r = dc.save(text, d1, d2)
+    try:
+        from .masters import fill_descr
+        fill_descr()
+    except Exception:  # noqa: BLE001
+        pass
+    return r
 
 
 # ------------------------------------------------------------------ 2. the template (one real DC from Tally)

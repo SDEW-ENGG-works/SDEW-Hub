@@ -71,15 +71,42 @@ def _build(tafe, drafts, done=frozenset()):
         if st not in d["statuses"]:
             d["statuses"].append(st)
         d["open"] = d["open"] or not r.get("inv_no")
-        if any(l["part"] == (r.get("part") or "") for l in d["lines"]):
-            continue
-        d["lines"].append(dict(order_no=r.get("po_no") or "", part=r.get("part") or "", part_name=r.get("descr") or "",
-                               bin=r.get("bin") or "", req=_n(r.get("dr_req")), unit_size=_n(r.get("dr_size")),
-                               qty=_n(r.get("dr_qty")), inv_qty=None))
+        for ln in _draft_lines(r):
+            if not any(l["part"] == ln["part"] for l in d["lines"]):
+                d["lines"].append(ln)
     return out
 
 
-DRAFT_COLS = "dr_no, part, plant, po_no, descr, bin, dr_req, dr_size, dr_qty, inv_no, created_at"
+def _draft_lines(r):
+    """A DR -> Invoice row as DR lines. An uploaded DR has its own bin / request / unit size / qty; a manual DR
+    (MAN..) has none, so they come from the invoice: packages = request (units), qty / packages = unit size, the
+    packing in the remarks = bin / box; a manual invoice's 2nd, 3rd ... parts are lines too."""
+    from .service import extra_lines, parse_remarks
+    qty, pk = _n(r.get("qty")), _n(r.get("packages"))
+    pack = parse_remarks(r.get("remarks"))
+    kind = {"crate": "CRATE", "carton": "CARTON BOX"}.get(pack.get("kind"), "")
+
+    def line(part, name, q, first):
+        req = _n(r.get("dr_req")) if first else None
+        size = _n(r.get("dr_size")) if first else None
+        dq = _n(r.get("dr_qty")) if first else None
+        if dq is None:
+            dq = q
+        units = pk if first and pk else (1 if q else None)
+        if req is None:
+            req = units
+        if size is None and dq and req:
+            size = _n(dq / req)
+        return dict(order_no=r.get("po_no") or "", part=part or "", part_name=name or "",
+                    bin=(r.get("bin") if first else "") or kind, req=req, unit_size=size, qty=dq, inv_qty=None)
+    out = [line(r.get("part"), r.get("descr"), qty, True)]
+    for x in extra_lines(r):
+        out.append(line(x.get("part"), x.get("descr") or x.get("item_name"), _n(x.get("qty")), False))
+    return out
+
+
+DRAFT_COLS = ("dr_no, part, plant, po_no, descr, bin, dr_req, dr_size, dr_qty, inv_no, created_at, qty, packages, "
+              "remarks, extra")
 TAFE_COLS = ("dr_no, part, plant, issue_date, issue_time, order_no, part_name, bin, req_units, unit_size, qty, "
              "inv_qty, status, departure, arrival, dep_at, arr_at")
 
@@ -121,7 +148,7 @@ def _window(since, until):
         out.sort(key=lambda d: (d["issue_date"] or "", d["dr_no"]), reverse=True)
         fetched = (rows("SELECT MAX(fetched_at) t FROM tafe_drs") or [{}])[0].get("t")
         return dict(drs=out, fetched=fetched)
-    return cached("drinv.drcopies", ("tafe_drs", "drinv_drafts"), make, extra=f"{since}|{until}|v2")
+    return cached("drinv.drcopies", ("tafe_drs", "drinv_drafts"), make, extra=f"{since}|{until}|v3")
 
 
 def listing(since="", until=""):
