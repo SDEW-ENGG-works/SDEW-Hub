@@ -2,7 +2,7 @@
 const ST = { meta: null, stock: {}, today: [], reg: [], cur: null, edit: null };
 const SC = { check: null, list: [], cur: null, rep: null, tab: 'short' };
 const $ = id => document.getElementById(id);
-const VIEWS = ['entry', 'stock', 'master', 'tally', 'register', 'schedule', 'data'];
+const VIEWS = ['entry', 'stock', 'master', 'tally', 'requests', 'register', 'schedule', 'data'];
 const MS = { items: [], kind: '', cur: null };
 const UNITS = ['nos', 'kgs', 'mtrs'];
 const n0 = v => (v === null || v === undefined || v === '') ? '' : (Math.round(v * 1000) / 1000).toLocaleString('en-IN');
@@ -19,6 +19,7 @@ function switchView(v) {
     if (v === 'stock') loadStock();
     if (v === 'master') loadMaster();
     if (v === 'tally') loadTally();
+    if (v === 'requests') loadRequests();
     if (v === 'register') loadRegister();
     if (v === 'schedule') loadSchedules();
     if (v === 'data') loadData();
@@ -492,6 +493,7 @@ async function loadCutting(save) {
     resetForm('in'); resetForm('out');
     try { await Promise.all([loadMeta(), loadStockMap()]); } catch (e) { return showToast(e.message, 'danger'); }
     tallyCount();
+    requestsCount();
     const h = location.hash.replace('#', '');
     if (VIEWS.includes(h) && h !== 'entry') return switchView(h);
     loadToday();

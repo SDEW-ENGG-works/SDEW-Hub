@@ -225,3 +225,24 @@ The four BOM pipe lines that showed "cut length needed" now have the lengths SDE
 ## BOM line removed: BREATHER under 1812P03001 (18-Dec-2026)
 
 Dinesh asked to leave out the BREATHER line of main part 1812P03001 (BOM Excel, sheet Masters, row 311: child name only, no part number, raw material or length), which showed "raw material not given" in Production › Missing data (`backend/hub/stores/removed_lines.py`). It is dropped every time the BOM is saved (seed file or an upload on BOM & data), so a later BOM Excel that still has the row does not bring it back; a copy already in the database is deleted at start. It is matched whether BREATHER is written in the child part no column (shown as child part "BREATHER") or in the child name column. Other BREATHER lines (another main part, or ones with a part number or raw material, such as ASSY BREATHER PIPE) stay. The removal is in the hub's activity list as "BOM line removed".
+
+## Stores › From Production: what the shop floor will collect (18-Dec-2026)
+
+When the planner assigns a task on Production › Shop floor, Stores gets a request (`backend/hub/stores/requests.py`, tables `st_req`, `st_req_lines`). It lists the main part, how many, the due date, the child parts (the counts typed on the task) and the raw material for them from the BOM and cutting details. Raw material is asked in kg, with metres as a note; it's asked in metres only when the kg isn't known.
+
+**Nothing is taken out of stores on its own.** When the person comes to collect, the stores manager opens Stores › From Production, types who it was given to, the date and time and how many on each line, and presses Save Given out. Each line saved is an ordinary Given out entry (it shows in the Register and can be changed or removed as before), linked to its request line by `st_moves.req_line`. Stock goes down only then, and the whole save is refused if stores does not hold enough.
+
+A request shows:
+- **Waiting**: nothing given yet.
+- **Partly collected**: some given.
+- **Collected**: every line given in full, or the stores manager pressed Mark collected (for example, child parts given instead of their raw material, or a substitute).
+- **Cancelled**: Production removed the task. Entries already given stay.
+
+Mark collected can be undone with Open again. Removing a linked entry in the Register puts its line back to what is still to give.
+
+Where it shows:
+- The From Production tab has a count of requests still to give.
+- The hub's home screen shows a number on the Stores tile, and the Today page lists "To give out for Production".
+- Production's shop-floor cards show "Stores: Waiting / Partly collected / Collected".
+
+Pushing made-for-stock to production makes no new request (those child parts are already made).

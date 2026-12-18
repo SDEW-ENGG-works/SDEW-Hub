@@ -31,6 +31,12 @@
   GET  /api/stores/tally/lines?status=new|taken|skipped|all&q=&from=&to=
   POST /api/stores/tally/take              {lines: [{vkey, seq, item}]} -> 'came in' entries
   POST /api/stores/tally/skip              {lines: [{vkey, seq}], undo}
+  From Production (requests.py): what the shop floor will collect for a task assigned in Production
+  GET  /api/stores/requests?show=open|done|all&q=   requests with what was given and what is still to give
+  GET  /api/stores/requests/count          {open}: waiting or partly collected
+  POST /api/stores/requests/<id>/give      {party, mdate, mtime, dept, note, lines: [{line_id, nos, kgs, mtrs}]}
+                                           -> Given out entries linked to the request
+  POST /api/stores/requests/<id>/close     {note} mark collected;  {reopen: true} open it again
   GET  /api/stores/seeds                   seed files (bom.json ... intercom_flow.json): in the database? loaded?
   POST /api/stores/seeds                   {files: [{name, data(base64), gz}]} keep them in the database and load them
 """
@@ -240,3 +246,27 @@ def tally_take(req):
 @route("POST", r"/api/tally/skip")
 def tally_skip(req):
     return _err(stally.skip, req.json or {})
+
+
+# ------------------------------------------------------------------ from Production (requests.py)
+from . import requests as sreq  # noqa: E402
+
+
+@route("GET", r"/api/requests")
+def requests_list(req):
+    return sreq.requests(req.arg("show") or "open", req.arg("q"))
+
+
+@route("GET", r"/api/requests/count")
+def requests_count(req):
+    return dict(open=sreq.open_count())
+
+
+@route("POST", r"/api/requests/(?P<id>\d+)/give")
+def requests_give(req):
+    return _err(sreq.give, int(req.params["id"]), req.json or {})
+
+
+@route("POST", r"/api/requests/(?P<id>\d+)/close")
+def requests_close(req):
+    return _err(sreq.close, int(req.params["id"]), req.json or {})

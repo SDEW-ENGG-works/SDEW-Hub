@@ -151,7 +151,7 @@ async function assignTask() {
     try { t = await apiJson('/api/production/ic/tasks', 'POST', b); } catch (e) { setBusy($('as-go'), false); return showToast(esc(e.message), 'danger', 7000); }
     setBusy($('as-go'), false);
     closeModal('as-modal');
-    showToast(`${esc(t.part)}: production ${r0(t.production_count)}, stock ${r0(t.stock_count)} on ${shortDate(t.assigned_date)}`, 'success');
+    showToast(`${esc(t.part)}: production ${r0(t.production_count)}, stock ${r0(t.stock_count)} on ${shortDate(t.assigned_date)}${t.stores ? ` · Stores told (request #${t.stores.id})` : ""}`, 'success');
     loadAssign();
 }
 
@@ -200,7 +200,7 @@ function card(t, over) {
     const counts = st === 'stock' ? `<span>Stock <b>${r0(t.stock_remaining)}</b> of ${r0(t.stock_count)}</span>` : `<span>Assemblies <b>${r0(t.production_count)}</b></span>${t.stock_count ? `<span>Stock ${r0(t.stock_remaining)} / ${r0(t.stock_count)}</span>` : ''}`;
     return `<div class="fl-card ${over ? 'over' : ''}"><div class="fl-card-h"><span class="pn">${esc(t.part)}</span><span>${esc(t.name || '')}</span>${badge(t.color)}
         ${due[0] ? `<span class="fl-due ${over ? 'over' : ''}">Due ${shortDate(due[0])}${due[1] ? ' ' + esc(due[1]) : ' (end of day)'}</span>` : ''}${st === 'done' ? `<span class="fl-due">Dispatched ${when(t.dispatch_at)} ${esc(t.dispatch_by || '')}</span>` : ''}</div>
-        <div class="fl-meta">${counts}<span>Assigned ${shortDate(t.assigned_date)}</span><span>${esc(t.plant || '')}</span>${t.production_at ? `<span>Made ${when(t.production_at)}</span>` : ''}${t.painting_at ? `<span>Painted ${when(t.painting_at)}</span>` : ''}${t.note ? `<span>${esc(t.note)}</span>` : ''}</div>
+        <div class="fl-meta">${counts}<span>Assigned ${shortDate(t.assigned_date)}</span><span>${esc(t.plant || '')}</span>${t.production_at ? `<span>Made ${when(t.production_at)}</span>` : ''}${t.painting_at ? `<span>Painted ${when(t.painting_at)}</span>` : ''}${t.note ? `<span>${esc(t.note)}</span>` : ''}${t.stores ? `<span title="Stores &gt; From Production, request #${t.stores.id}: what the stores manager has given out for this task">Stores: <b>${esc(t.stores.text)}</b></span>` : ''}</div>
         ${kids}<div class="fl-acts">${acts.join('')}</div></div>`;
 }
 

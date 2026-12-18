@@ -37,7 +37,7 @@ function showToast(message, type = 'info', ms = 3600) {
     c.appendChild(t);
     setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'all .3s'; setTimeout(() => t.remove(), 300); }, ms);
 }
-const MOD = { supp: 'Supp', chep: 'CHEP', dqms: 'DQMS', grin: 'GRIN', pos: 'POs', cross: 'Across', hub: 'Hub' };
+const MOD = { supp: 'Supp', chep: 'CHEP', dqms: 'DQMS', grin: 'GRIN', pos: 'POs', cross: 'Across', hub: 'Hub', stores: 'Stores' };
 const modTag = m => `<span class="mod-tag ${esc(m)}">${esc(MOD[m] || m)}</span>`;
 
 // ------------------------------------------------------------------ routing

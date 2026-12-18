@@ -247,6 +247,16 @@ def checks(dqms_sent=None, chep_invoices=None, report=None):
     unknown_parts = rows("SELECT DISTINCT b.part ref, b.descr detail FROM dqms_batches b "
                          "WHERE b.balance > 0 AND NOT EXISTS (SELECT 1 FROM po_items i WHERE i.part=b.part) LIMIT 50")
     add("cross", "Parts with DQMS batches but in no uploaded PO", unknown_parts, "/supp/#pos")
+    try:  # Stores: tasks assigned in Production that the shop floor has not collected in full yet
+        from ..stores import requests as stores_req
+        waiting = [dict(ref=f"#{r['id']} {r['main']}", date=r["assigned_date"], plant=r["plant"],
+                        detail=f"{r['state_text']}: {(r['production_count'] or 0) + (r['stock_count'] or 0):g} assemblies"
+                        + (f", due {_dmy(r['due_date'])}" if r["due_date"] else ""))
+                   for r in stores_req.requests("open")["requests"]]
+        add("stores", "To give out for Production", waiting, "/stores/#requests",
+            "assigned on Production > Shop floor; save the Given out entry when it is collected")
+    except Exception:  # noqa: BLE001 - the home screen never stops over Stores
+        pass
     return out
 
 

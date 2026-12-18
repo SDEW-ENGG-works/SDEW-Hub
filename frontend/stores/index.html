@@ -5,17 +5,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sri Durga Engg Works — Stores</title>
-    <link rel="icon" href="/assets/favicon.svg?v=6c193ce56a">
+    <link rel="icon" href="/assets/favicon.svg?v=fd66ffa491">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/01-base.css?v=f8b5c04ddc">
-    <link rel="stylesheet" href="css/03-tables.css?v=87ae9dd04c">
-    <link rel="stylesheet" href="css/06-modals.css?v=c0a84168c5">
-    <link rel="stylesheet" href="css/20-supp.css?v=b6e44d777c">
-    <link rel="stylesheet" href="css/60-stores.css?v=af750ac602">
-    <link rel="stylesheet" href="/css/hub.css?v=2e35a18c43">
-    <script src="/js/hubbar.js?v=8cb8da58ee"></script>
+    <link rel="stylesheet" href="css/01-base.css?v=8fef5516b1">
+    <link rel="stylesheet" href="css/03-tables.css?v=39af8da3c3">
+    <link rel="stylesheet" href="css/06-modals.css?v=3bc1a85add">
+    <link rel="stylesheet" href="css/20-supp.css?v=8236058a1a">
+    <link rel="stylesheet" href="css/60-stores.css?v=7bdfe78a86">
+    <link rel="stylesheet" href="/css/hub.css?v=70974218c3">
+    <script src="/js/hubbar.js?v=dcaf18210f"></script>
 </head>
 
 <body>
@@ -42,6 +42,10 @@
                 <button class="nav-btn" id="nav-tally-btn" onclick="switchView('tally')">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     From Tally <span class="badge secondary" id="tally-n">0</span>
+                </button>
+                <button class="nav-btn" id="nav-requests-btn" onclick="switchView('requests')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h20"/><path d="M4 20V10l5 3V10l5 3V6l6 4v10"/></svg>
+                    From Production <span class="badge secondary" id="rq-n">0</span>
                 </button>
                 <button class="nav-btn" id="nav-register-btn" onclick="switchView('register')">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
@@ -153,6 +157,20 @@
         </section>
 
         <!-- ============ REGISTER ============ -->
+        <section class="view-section" id="requests-view">
+            <div class="section-header">
+                <div>
+                    <h2>From Production</h2>
+                    <p class="section-desc">Every task assigned on Production &gt; Shop floor comes here: the main part, how many, the child parts and the raw material for them (from the BOM). Nothing is taken out of stores on its own. When the person comes to collect, type to whom, the date and time and how many you give, and save: that is the Given out entry, and stock goes down only then. A request shows what is still to give until it is collected.</p>
+                </div>
+            </div>
+            <div class="st-filters">
+                <div class="st-chips no-margin" id="rq-tabs"></div>
+                <input type="text" class="search-box" id="rq-q" placeholder="Find a main part, child part or plant" oninput="debounced(loadRequests, 250)" style="max-width:280px">
+            </div>
+            <div id="rq-list"></div>
+        </section>
+
         <section class="view-section" id="register-view">
             <div class="section-header">
                 <div>
@@ -395,9 +413,10 @@
     <div id="toast-container"></div>
     <datalist id="dl-items"></datalist><datalist id="dl-suppliers"></datalist><datalist id="dl-people"></datalist><datalist id="dl-depts"></datalist>
 
-    <script src="js/core/utils.js?v=4b2461e1a2"></script>
-    <script src="js/main.js?v=68b36e7474"></script>
-    <script src="js/tally.js?v=0000000000"></script>
+    <script src="js/core/utils.js?v=f5d45f4826"></script>
+    <script src="js/main.js?v=8cbeaf2329"></script>
+    <script src="js/requests.js?v=1453bf7443"></script>
+    <script src="js/tally.js?v=022785198c"></script>
 </body>
 
 </html>

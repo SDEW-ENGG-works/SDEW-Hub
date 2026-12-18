@@ -30,3 +30,15 @@
 .st-in input[type=time], .st-out input[type=time], .modal-card input[type=time] { padding: .55rem .7rem; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: .9rem; }
 .st-clip { max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #ms-table td { vertical-align: middle; }
+/* From Production: requests the shop floor will collect */
+.rq-card { margin-bottom: 1rem; }
+.rq-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .3rem; }
+.rq-in { display: inline-flex; align-items: center; gap: .25rem; margin-right: .4rem; font-size: .8rem; white-space: nowrap; }
+.rq-in input { width: 80px; padding: .3rem .4rem; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; }
+.rq-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; margin-top: .7rem; }
+.rq-form .form-group { margin: 0; min-width: 140px; }
+.rq-form input[type=time] { padding: .55rem .7rem; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: .9rem; }
+.rq-btns { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
+.badge.warning { background: #fef3c7; color: #92400e; }
+.badge.info { background: #dbeafe; color: #1e40af; }
+.badge.success { background: #dcfce7; color: #166534; }

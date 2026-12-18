@@ -12,7 +12,9 @@ another assembly; 'what can be built' suggests the assemblies the child parts in
 
 Parts: the Stores app's BOM (st_bom, read only: main parts, child parts and qty per assembly) plus main parts added
 here; flow colours from Intercom's DBR PART DETAILES (data\\production_seed\\intercom_flow.json), changeable here.
-Dinesh, 17 Dec: no link to Stores stock (nothing is shown or taken out); the month's SDEW schedule (or TAFE's) is shown
+Dinesh, 17 Dec: no link to Stores stock (nothing is shown or taken out); 18 Dec: an assigned task becomes a request
+in Stores > From Production (what will be collected), and the card shows Waiting / Partly collected / Collected - stock
+still goes down only by the stores manager's Given out entry; the month's SDEW schedule (or TAFE's) is shown
 beside the parts: schedule, assigned, done, balance. Own tables pr_ic_*; nothing else in the hub is changed.
 """
 import json
@@ -291,9 +293,15 @@ def _items(task_ids):
 
 def _decorate(ts):
     items = _items([t["id"] for t in ts])
+    try:
+        from ..stores import requests as stores_req
+        sreq = stores_req.for_tasks([t["id"] for t in ts])
+    except Exception:  # noqa: BLE001 - the boards never stop over Stores
+        sreq = {}
     today = _today()
     for t in ts:
         t["child_items"] = items.get(t["id"], [])
+        t["stores"] = sreq.get(t["id"])
         t["flow"] = FLOW.get(t["color"], FLOW["normal"])
         t["overdue_production"] = bool(t["due_date"] and t["due_date"] < today and not t["production_ticked"])
         t["overdue_painting"] = bool(t["painting_due_date"] and t["painting_due_date"] < today and not t["painting_ticked"])
@@ -396,6 +404,8 @@ def assign(b):
     _insert(t, items)
     S.log("production", "Shop floor task assigned",
           f"{plant} {m['part']} on {ad}: production {prod:g}, stock {stock:g}")
+    from ..stores import requests as stores_req    # Stores is told what will be collected (no stock is taken out)
+    stores_req.from_task(t, items)
     return _decorate(_q("SELECT * FROM pr_ic_tasks WHERE id=?", (t["id"],)))[0]
 
 
@@ -477,6 +487,8 @@ def remove(tid):
     con.execute("UPDATE pr_ic_tasks SET removed=1, removed_by=?, removed_at=? WHERE id=?", (S._user(), S._now(), tid))
     con.commit()
     S.log("production", "Shop floor task removed", f"{t['part']} assigned {t['assigned_date']}")
+    from ..stores import requests as stores_req
+    stores_req.task_removed(tid)
     return dict(ok=True)
 
 
