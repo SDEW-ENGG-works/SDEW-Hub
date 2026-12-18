@@ -58,3 +58,5 @@ tr.cx td { color: #94a3b8; text-decoration: line-through; }
 .dc-act { white-space: nowrap; }
 .dc-items div { line-height: 1.45; }
 .dc-form select { padding: .5rem .65rem; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: .88rem; background: #fff; }
+.dc-tbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: -.3rem 0 .7rem; }
+.dc-tbar:empty { display: none; }

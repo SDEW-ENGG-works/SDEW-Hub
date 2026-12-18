@@ -32,7 +32,7 @@ function oneUnit(ls) {
 // money in the DC's currency: ₹1,53,350.00 or $ 1,540.00
 const money = (n, cur) => cur === 'USD' ? '$ ' + (parseFloat(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : rupees(n);
 const curNow = () => $('f-currency').value || 'INR';
-const H = { range: 'all', status: 'live' };
+const H = { range: 'all', status: 'live', tick: new Set() };
 const isoDay = d => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 function rangeDates(r) {
     const t = new Date(), today = isoDay(t);
@@ -71,18 +71,30 @@ function renderList() {
         ['Value shown', rupees(amt) + (usdAmt ? ' + ' + money(usdAmt, 'USD') : '')],
         ['Last DC in Tally', s.last_tally_no || '-']].map(([k, v]) => `<div class="dc-stat"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
     const items = ls => ls.map(l => `<div>${esc(l.item)} <b>${qty(l.qty)} ${esc(l.unit || '')}</b>${l.rate != null ? ` <span class="hint">@ ${l.rate}</span>` : ''}</div>`).join('');
-    $('hub-table').innerHTML = `<thead><tr><th>DC No</th><th>Date</th><th>Party</th><th>Vehicle</th><th>Items</th><th class="r">Qty</th><th class="r">Amount</th>
+    // DCs that still have to go to Tally (not sent, changed here, failed, or cancelled here but still live in Tally)
+    const needs = d => d.status === 'cancelled' ? ['sent', 'changed'].includes(d.tally_status) : d.tally_status !== 'sent';
+    const due = hub.filter(needs);
+    [...H.tick].forEach(id => { if (!due.some(d => d.id === id)) H.tick.delete(id); });
+    $('dc-tbar').innerHTML = due.length
+        ? `<span class="dc-b warn">${due.length} DC${due.length > 1 ? 's' : ''} not in Tally</span>
+           <button class="btn btn-sm btn-primary" id="btn-send-ticked" onclick="sendTicked()" ${H.tick.size ? '' : 'disabled'}>Send ticked to Tally${H.tick.size ? ` (${H.tick.size})` : ''}</button>
+           <button class="btn btn-sm btn-outline" onclick="H.tick=new Set(DC.dueIds);renderList()">Tick all not sent</button>
+           <span class="hint">Tick DCs below, or press Send to Tally on a row. Tally must be open with the Tally bridge running.</span>`
+        : (hub.length ? '<span class="dc-b tally">All DCs shown are in Tally</span>' : '');
+    DC.dueIds = due.map(d => d.id);
+    $('hub-table').innerHTML = `<thead><tr><th style="width:28px">${due.length ? `<input type="checkbox" title="Tick all not sent" ${due.every(d => H.tick.has(d.id)) ? 'checked' : ''} onchange="H.tick=this.checked?new Set(DC.dueIds):new Set();renderList()">` : ''}</th><th>DC No</th><th>Date</th><th>Party</th><th>Vehicle</th><th>Items</th><th class="r">Qty</th><th class="r">Amount</th>
         <th>Made by</th><th>Tally</th><th></th></tr></thead><tbody>` + (hub.map(d => `<tr class="click ${d.status === 'cancelled' ? 'cx' : ''}" onclick="openDc(${d.id})">
+        <td onclick="event.stopPropagation()">${needs(d) ? `<input type="checkbox" ${H.tick.has(d.id) ? 'checked' : ''} onchange="tickDc(${d.id},this.checked)">` : ''}</td>
         <td><b>${d.dc_no}</b></td><td style="white-space:nowrap">${dmy(d.dc_date)}</td><td>${esc(d.party)}</td><td>${esc(d.vehicle_no || '')}</td>
         <td class="dc-items">${items(d.lines)}</td><td class="r">${oneUnit(d.lines)}</td><td class="r">${money(d.amount, d.currency)}</td>
         <td class="hint">${esc(d.created_by || '')}<div>${esc(when(d.created_at))}</div></td>
         <td>${d.tally_status === 'sent' || (d.status === 'cancelled' && d.tally_status === 'cancelled') ? '<span class="dc-b tally">In Tally</span>' : d.status === 'cancelled' && !d.tally_status ? '' : `<span class="dc-b warn" title="${esc(d.tally_msg || '')}">${d.tally_status === 'changed' ? 'Changed' : 'Not sent'}</span>`}</td>
-        <td class="dc-act" onclick="event.stopPropagation()">${d.status === 'cancelled'
+        <td class="dc-act" onclick="event.stopPropagation()">${needs(d) ? `<button class="btn btn-sm btn-primary" onclick="sendDcs([${d.id}], this)">Send to Tally</button> ` : ''}${d.status === 'cancelled'
             ? `<span class="dc-b cancelled" title="${esc(d.cancel_reason || '')}">Cancelled</span>`
             : `<button class="btn btn-sm btn-outline" onclick="previewDc(${d.id})">Preview</button>
                <button class="btn btn-sm btn-outline" onclick="printDc(${d.id})">Print</button>`}
             <button class="btn btn-sm btn-danger-text" onclick="openDc(${d.id}).then(deleteDc)">Delete</button></td></tr>`).join('')
-        || `<tr><td colspan="10" class="muted-cell">${DC.list.hub.length ? 'No DC in these dates.' : 'No DC made in the hub yet - make one on New DC.'}</td></tr>`) + '</tbody>';
+        || `<tr><td colspan="11" class="muted-cell">${DC.list.hub.length ? 'No DC in these dates.' : 'No DC made in the hub yet - make one on New DC.'}</td></tr>`) + '</tbody>';
     $('hub-foot').textContent = hub.length ? `${hub.length} DC${hub.length > 1 ? 's' : ''}${from || to ? ` from ${from ? dmy(from) : 'the start'} to ${to ? dmy(to) : 'today'}` : ''}` : '';
     $('tally-when').textContent = s.tally.pulled ? 'Pulled ' + when(s.tally.pulled) : '';
     const tally = DC.list.tally.filter(d => inDates(d.vdate));
@@ -332,3 +344,21 @@ function copyTally(vkey) {
     else newDc();
     if (h !== '#list') api('/api/dc/list').then(d => { DC.list = DC.list || d; $('hist-n').textContent = d.hub.filter(x => x.status !== 'cancelled').length; }).catch(() => {});
 })();
+
+
+// DC history: tick DCs that are not in Tally and send them in one go (one after another)
+function tickDc(id, on) { if (on) H.tick.add(id); else H.tick.delete(id); renderList(); }
+
+async function sendTicked() { await sendDcs([...H.tick], $('btn-send-ticked')); }
+
+async function sendDcs(ids, btn) {
+    if (!ids.length) return;
+    if (btn) setBusy(btn, true, 'Sending...');
+    let ok = 0;
+    for (const id of ids) {
+        if (await pushDc(id, '', true)) { ok++; H.tick.delete(id); }
+    }
+    if (ids.length > 1) showToast(`${ok} of ${ids.length} DCs sent to Tally`, ok === ids.length ? 'success' : 'danger', 8000);
+    if (btn) setBusy(btn, false);
+    await loadList();
+}

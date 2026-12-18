@@ -39,10 +39,16 @@ function render() {
                 const tn = ls.filter(r => r.issue_date === t), on = ls.filter(r => r.issue_date !== t);
                 const sq = a => q0(a.reduce((x, r) => x + (r.qty || 0), 0));
                 const td = (d.daily || []).filter(x => x.date === t && (!key || x.plant === key));
-                const iss = td.reduce((a, x) => a + x.drs, 0), dn = iss - tn.length, pc = iss ? Math.round(100 * dn / iss) : 0;
+                const iss = td.reduce((a, x) => a + x.drs, 0), dn = iss - tn.filter(r => !r.hub_done).length, pc = iss ? Math.round(100 * dn / iss) : 0;
                 return `<div class="dr-split"><span title="Today's DRs still pending / issued today"><small>Today · ${dmy(t).slice(0, 5)}</small><b>${tn.length}<var class="of">/${iss}</var></b><em>${sq(tn)} nos · <var class="pc ${pc >= 100 ? 'full' : ''}">${dn} done · ${pc}%</var></em></span><i>+</i>
                     <span><small>Old</small><b>${on.length}</b><em>${sq(on)} nos</em></span><i>=</i>
-                    <span class="tot"><small>Total</small><b>${ls.length}</b><em>${sq(ls)} nos</em></span></div>`;
+                    <span class="tot"><small>Total</small><b>${ls.length}</b><em>${sq(ls)} nos</em></span></div>` + (() => {
+                    // invoiced from DR -> Invoice but TAFE Channel still shows them pending: what is really left to invoice
+                    const hd = ls.filter(r => r.hub_done), left = ls.filter(r => !r.hub_done);
+                    return `<div class="dr-left" title="TAFE's pending count minus the DRs already invoiced and sent to Tally from DR → Invoice">
+                        <span><small>Invoiced in hub</small><b>${hd.length}</b><em>${sq(hd)} nos · TAFE not updated yet</em></span><i>→</i>
+                        <span class="tot"><small>Still to invoice</small><b>${left.length}</b><em>${sq(left)} nos</em></span></div>`;
+                })();
             })()}
             <div class="sub">${q0(p.pending_qty)} nos · ${p.drs || 0} DRs read${p.oldest ? ` · oldest ${dmy(p.oldest)}` : ''}${p.lr_wait ? ` · ${p.lr_wait} invoiced, waiting for LR (not counted)` : ''}${p.hub_done ? ` · includes ${p.hub_done} already invoiced from DR → Invoice (TAFE still shows them pending; left out of the PEN sheet)` : ''}</div>
             <div class="st">${sts || '<span class="muted">nothing pending</span>'}</div>
