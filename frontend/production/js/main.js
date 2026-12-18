@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const VIEWS = ['prep', 'floor', 'tafe', 'supply', 'procure'];
 const PR = { meta: null, list: [], cur: null, lines: [], dirty: false };
 const TF = { check: null, cmp: null };
-const PC = { rep: null, tab: 'short' };
+const PC = { rep: null, tab: 'short', rmGroup: '' };
 const n0 = v => (v === null || v === undefined || v === '') ? '' : (Math.round(v * 1000) / 1000).toLocaleString('en-IN');
 const r0 = v => (v === null || v === undefined || v === '') ? '' : Math.round(v).toLocaleString('en-IN');
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -759,13 +759,16 @@ function showPcTab(t) {
             <td class="hint no-margin">${esc(c.used_in.join('; '))}</td><td class="hint no-margin">${esc(c.bought_out ? c.supplier || '' : c.made_from || '')}</td></tr>`).join('')
             || '<tr><td colspan="8" class="muted-cell">Nothing here.</td></tr>') + '</tbody>';
     let h;
+    const rmList = d.raw_material.filter(r => !PC.rmGroup || r.group === PC.rmGroup);
+    $('pc-rmcards').style.display = t === 'rm' ? '' : 'none';
+    if (t === 'rm') $('pc-rmcards').innerHTML = rmCards(d);
     if (t === 'short') h = childRows(d.child_parts.filter(c => c.short > 0));
     else if (t === 'bought') h = childRows(d.child_parts.filter(c => c.short > 0 && c.bought_out));
-    else if (t === 'rm') h = `<thead><tr><th>Raw material</th><th>Type</th><th class="num">Pieces</th><th class="num">Kg needed</th><th class="num">Kg in stores</th><th class="num">Kg to buy</th><th class="num">Bought length / sheet</th><th class="num">Lengths / sheets to buy</th><th>Note</th></tr></thead><tbody>`
-        + (d.raw_material.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.type)}</td><td class="num">${r0(r.pieces)}</td><td class="num">${n0(r.kg)}</td>
+    else if (t === 'rm') h = `<thead><tr><th>Raw material</th><th>Kind</th><th class="num">Pieces</th><th class="num">Kg needed</th><th class="num">Kg in stores</th><th class="num">Kg to buy</th><th class="num">Bought length / sheet</th><th class="num">Lengths / sheets to buy</th><th>Note</th></tr></thead><tbody>`
+        + (rmList.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.group || r.type)}</td><td class="num">${r0(r.pieces)}</td><td class="num">${n0(r.kg)}</td>
             <td class="num">${n0(r.in_stores_kg)}</td><td class="num strong">${n0(r.to_buy_kg)}</td><td class="num">${r.sheet ? esc(r.sheet) : r0(r.std_len)}</td><td class="num strong">${r.lengths ?? ''}</td>
             <td class="hint no-margin">${r.sheet_kg ? `${r.sheets_in_stores ? r.sheets_in_stores + ' sheet(s) in stores' : 'no sheets in stores'}${r.no_kg ? ` · ${r.no_kg} part(s) cut by the supplier from whole sheets` : ''}` : (r.no_kg ? r.no_kg + ' part(s) without kg' : '')}</td></tr>`).join('')
-            || '<tr><td colspan="9" class="muted-cell">No raw material needed.</td></tr>') + '</tbody>';
+            || `<tr><td colspan="9" class="muted-cell">${PC.rmGroup ? `No ${esc(PC.rmGroup)} raw material needed.` : 'No raw material needed.'}</td></tr>`) + '</tbody>';
     else if (t === 'mains') h = '<thead><tr><th>Main part</th><th>Name</th><th class="num">Planned</th><th class="num">In stores</th><th class="num">To make</th><th>BOM</th></tr></thead><tbody>'
         + d.mains.map(x => `<tr><td><b>${esc(x.part)}</b></td><td>${esc(x.name || '')}</td><td class="num">${r0(x.planned)}</td><td class="num">${r0(x.in_stores)}</td>
             <td class="num strong">${r0(x.to_make)}</td><td>${x.in_bom ? '' : '<span class="st-red">not in the BOM</span>'}</td></tr>`).join('') + '</tbody>';
@@ -776,6 +779,21 @@ function showPcTab(t) {
         + '</tbody><caption class="hint" style="caption-side:bottom;text-align:left">Missing kg / cut lengths are entered in the Stores app (Schedule report → Needs input).</caption>';
     $('pc-table').innerHTML = h;
 }
+
+// one tile per raw material group (CDS, ERW, CDW, Pipes, Hex, Sheet, Round bar, MS): total kg and metres needed;
+// a click shows only that group in the list, a second click shows all again
+const RM_COLORS = { CDS: '#2563eb', ERW: '#0891b2', CDW: '#7c3aed', Pipes: '#0d9488', Hex: '#d97706', Sheet: '#64748b', 'Round bar': '#16a34a', MS: '#b91c1c' };
+function rmCards(d) {
+    const gs = d.rm_groups || [];
+    const all = `<button class="rm-card ${PC.rmGroup ? '' : 'active'}" style="--c:#1e3a5f" onclick="rmPick('')">
+        <div class="k">All raw material</div><div class="v">${d.raw_material.length}</div><div class="s">sizes</div></button>`;
+    return all + gs.map(g => `<button class="rm-card ${PC.rmGroup === g.group ? 'active' : ''} ${g.items ? '' : 'none'}" style="--c:${RM_COLORS[g.group] || '#475569'}" onclick="rmPick(${jsArg(g.group)})">
+        <div class="k">${esc(g.group)}</div>
+        <div class="v">${g.kg ? n0(Math.round(g.kg * 10) / 10) + ' <small>kg</small>' : (g.items ? '<small>kg not known</small>' : '0')}</div>
+        <div class="s">${g.metres ? n0(Math.round(g.metres * 10) / 10) + ' m · ' : ''}${g.items} size${g.items === 1 ? '' : 's'}${g.to_buy_kg ? ` · to buy ${n0(Math.round(g.to_buy_kg))} kg` : ''}</div>
+        ${g.no_kg ? `<div class="h">${g.no_kg} without kg</div>` : ''}</button>`).join('');
+}
+function rmPick(g) { PC.rmGroup = PC.rmGroup === g ? '' : g; showPcTab('rm'); }
 
 function downloadProcure() {
     const id = $('pc-sched').value;

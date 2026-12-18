@@ -39,6 +39,23 @@ KIND_LABEL = {"tube": "Tube / pipe", "round": "Round bar", "hex": "Hex bar", "sq
               "flat": "Flat / block", "plate": "Sheet / plate"}
 
 
+# Production > Parts to buy > Raw material to buy: one tile per group (Dinesh, 18-Dec-2026)
+RM_GROUPS = ("CDS", "ERW", "CDW", "Pipes", "Hex", "Sheet", "Round bar", "MS")
+
+
+def rm_group(kind, *names) -> str:
+    """The tile a raw material goes in. Tubes by the spec in their name (CDS / ERW / CDW; a tube with none of them,
+    or HR, is Pipes); hex bars Hex; sheets / plates Sheet; round bars Round bar; everything else (square bar,
+    flat / block, anything not recognised) MS."""
+    words = set(re.findall(r"[A-Z]+", " ".join(n or "" for n in names).upper()))
+    if kind == "tube":
+        for g in ("CDS", "ERW", "CDW"):
+            if g in words:
+                return g
+        return "Pipes"
+    return {"hex": "Hex", "plate": "Sheet", "round": "Round bar"}.get(kind, "MS")
+
+
 ALIASES = {"3427A01402": ["3247A01402"]}
 
 

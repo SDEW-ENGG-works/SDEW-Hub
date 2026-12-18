@@ -246,3 +246,14 @@ Where it shows:
 - Production's shop-floor cards show "Stores: Waiting / Partly collected / Collected".
 
 Pushing made-for-stock to production makes no new request (those child parts are already made).
+
+## Parts to buy › Raw material to buy: one tile per kind (18-Dec-2026)
+
+Above the list there is one tile per kind: **CDS, ERW, CDW, Pipes, Hex, Sheet, Round bar, MS**. Each tile shows the kg needed and the metres needed, how many sizes, and the kg to buy (after what is in stores). Clicking a tile shows only that kind in the list; clicking it again shows all. The Excel download has the kind on every row and a total per kind at the foot.
+
+The rule (`files.rm_group`), from the raw material the BOM reader worked out:
+- **Tubes** go by the spec written in their name: CDS, ERW or CDW. A tube with none of these (or HR) goes in **Pipes**.
+- Hex bar → **Hex**, sheet / plate → **Sheet**, round bar → **Round bar**.
+- Everything else goes in **MS**: square bar, flat / block, anything else.
+
+Raw material with no kg (no cut length or kg per piece) is counted in its tile as "without kg".

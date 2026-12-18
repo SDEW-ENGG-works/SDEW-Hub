@@ -867,7 +867,7 @@ def report(sid, month=None, allowance_pct=None):
             sh = dict(sheet=f"{F.SHEET_SIZE} = {skg:g} kg" if skg else None, sheet_kg=skg,
                       sheets_in_stores=round(in_kg / skg, 1) if skg else None,
                       sheets_to_buy=math.ceil(max(need_kg - in_kg, 0) / skg) if skg and r["kg"] and not r["no_kg"] else None)
-        raw.append(dict(**sh, name=r["name"], type=r["type"], pieces=round(r["pieces"]), metres=round(r["metres"] * k, 2) or None,
+        raw.append(dict(**sh, name=r["name"], type=r["type"], group=F.rm_group(r["kind"], r["name"], *r["aka"]), pieces=round(r["pieces"]), metres=round(r["metres"] * k, 2) or None,
                         kg=round(need_kg, 2) or None, in_stores_kg=round(in_kg, 2) or None,
                         to_buy_kg=round(max(need_kg - in_kg, 0), 2) if r["kg"] else None,
                         lengths=_lengths(r["cuts"], L, k) if r["kind"] != "plate" else sh.get("sheets_to_buy"), std_len=L, kg_per_m=r["kg_per_m"],
@@ -878,8 +878,18 @@ def report(sid, month=None, allowance_pct=None):
     by_type = defaultdict(float)
     for r in raw:
         by_type[r["type"]] += r["to_buy_kg"] or 0
+    groups = OrderedDict((g, dict(group=g, items=0, kg=0.0, metres=0.0, to_buy_kg=0.0, no_kg=0)) for g in F.RM_GROUPS)
+    for r in raw:
+        g = groups[r["group"]]
+        g["items"] += 1
+        g["kg"] += r["kg"] or 0
+        g["metres"] += r["metres"] or 0
+        g["to_buy_kg"] += r["to_buy_kg"] or 0
+        g["no_kg"] += 1 if (r["no_kg"] or not r["kg"]) else 0
+    rm_groups = [dict(g, kg=round(g["kg"], 2), metres=round(g["metres"], 2), to_buy_kg=round(g["to_buy_kg"], 2))
+                 for g in groups.values()]
     return dict(schedule=dict(id=s["id"], name=s["name"], file_name=s["file_name"]), month=m, months=months,
-                allowance_pct=pct, mains=mains, child_parts=children, raw_material=raw, needs_input=needs,
+                allowance_pct=pct, mains=mains, child_parts=children, raw_material=raw, rm_groups=rm_groups, needs_input=needs,
                 not_in_bom=not_in_bom, to_buy_kg_by_type={t: round(v, 1) for t, v in by_type.items()},
                 summary=dict(main_parts=len(mains), planned=sum(x["planned"] for x in mains),
                              to_make=sum(x["to_make"] for x in mains), child_parts=len(children),
@@ -930,13 +940,17 @@ def report_xlsx(sid, month=None, allowance_pct=None):
             round(c["short"]), "; ".join(c["used_in"]), c["made_from"], c["supplier"]] for c in R["child_parts"]],
           (18, 32, 12, 12, 10, 12, 60, 28, 26))
     ws = wb.create_sheet("Raw material to buy")
-    sheet(ws, ["Raw material", "Type", "Pieces to make", f"Metres +{pct:g}%", f"Kg needed +{pct:g}%", "Kg in stores",
+    sheet(ws, ["Raw material", "Kind", "Pieces to make", f"Metres +{pct:g}%", f"Kg needed +{pct:g}%", "Kg in stores",
                "Kg to buy", "Bought length (mm) / sheet", f"Lengths / sheets to buy (+{pct:g}%)", "Kg per metre", "Note", "For"],
-          [[r["name"], r["type"], r["pieces"], r["metres"], r["kg"], r["in_stores_kg"], r["to_buy_kg"], r.get("sheet") or r["std_len"],
+          [[r["name"], r.get("group") or r["type"], r["pieces"], r["metres"], r["kg"], r["in_stores_kg"], r["to_buy_kg"], r.get("sheet") or r["std_len"],
             r["lengths"], round(r["kg_per_m"], 4) if r["kg_per_m"] else None,
             "; ".join(x for x in [_sheet_note(r) if r.get("sheet_kg") else (f"{r['no_kg']} part(s) without kg" if r["no_kg"] else ""),
                                   "size and length from cutting details" if r["from_cutting"] else ""] if x),
-            r["for_parts"]] for r in R["raw_material"]], (30, 13, 11, 11, 12, 11, 11, 11, 12, 10, 30, 70))
+            r["for_parts"]] for r in R["raw_material"]]
+          + [[]] + [[f"Total {g['group']}", f"{g['items']} size(s)", None, g["metres"] or None, g["kg"] or None, None,
+                     g["to_buy_kg"] or None, None, None, None, f"{g['no_kg']} size(s) without kg" if g["no_kg"] else ""]
+                    for g in R.get("rm_groups", []) if g["items"]],
+          (30, 13, 11, 11, 12, 11, 11, 11, 12, 10, 30, 70))
     ws = wb.create_sheet("Main parts")
     sheet(ws, ["Main part", "Name", f"Planned {mon}", "In stores", "To make", "In the BOM"],
           [[x["part"], x["name"], x["planned"], x["in_stores"], x["to_make"], "yes" if x["in_bom"] else "NO - load its BOM"]
