@@ -7,6 +7,7 @@
   po_view(po)       one PO: parts and rates, sales, GRIN and bill lines on it
   dr_view(dr)       one Delivery Request: DR PDF lines, packing list lines, invoices
 """
+from collections import defaultdict
 import json
 import re
 from datetime import date, datetime, timedelta
@@ -372,8 +373,26 @@ def invoice_trail(no):
                     (lead.group(0) + "%",))
         grin = [g for g in grin if re.match(r"\d+", g["invoice_no"] or "") and
                 re.match(r"\d+", g["invoice_no"]).group(0) == lead.group(0)]
+    # rejections TAFE booked after the GRIN: ZK / ZL debit notes (the 'Advice'), matched on our invoice + part
+    rej = _rejections(no)
+    by_part = defaultdict(float)
+    for r in rej:
+        if r.get("part"):
+            by_part[r["part"].upper()] += r.get("qty") or 0
+    left = dict(by_part)
+    for g in grin:          # TAFE's GRIN shows the receipt; a later debit note rejects part of what it accepted
+        k = (g.get("part_no") or "").upper()
+        d = min(left.get(k, 0), g.get("accepted_qty") or 0)
+        left[k] = left.get(k, 0) - d
+        g["debit_rej"] = d
+        g["net_accepted"] = (g.get("accepted_qty") or 0) - d
     out["steps"].append(dict(key="grin", title="GRIN (TAFE goods receipt)", ok=bool(grin), rows=grin,
-                             note="" if grin else "no GRIN yet"))
+                             note=(
+                                 f"accepted at GRIN, but {_q(sum(by_part.values()))} pcs rejected later by TAFE debit note "
+                                 "- see below" if by_part else "") if grin else "no GRIN yet"))
+    out["steps"].append(dict(key="rejection", title="Rejections (TAFE debit note / ZK Advice)", ok=not rej, warn=bool(rej),
+                             rows=rej, note=(f"{len(rej)} debit note line(s), {_q(sum(by_part.values()))} pcs rejected"
+                                             if rej else "no rejection debit note for this invoice")))
 
     bill = _latest_bill()
     bl = rows("SELECT plant, cat, reason, part, qty, rate, old_rate, new_rate, diff, value, po_no, grn_no, status, notes "
@@ -382,8 +401,50 @@ def invoice_trail(no):
     out["steps"].append(dict(key="bill", title="Supplementary bill (price revision)",
                              ok=bool(bl) and all(x["cat"] == "Bill" or x["reason"] in settled for x in bl),
                              rows=bl, run=bill and dict(id=bill["id"], at=bill["created_at"]),
-                             note="" if bl else ("not a TAFE plant invoice in the last bill" if bill else "no bill calculated")))
+                             note="" if bl else (f"not in the last supplementary bill calculated in the hub (run {bill['id']}, "
+                                                f"{str(bill.get('created_at') or '')[:10]})" if bill else "no bill calculated")))
     out["found"] = any(s["rows"] or s.get("invoice") for s in out["steps"])
+    return out
+
+
+def _q(x):
+    return int(x) if float(x).is_integer() else round(x, 3)
+
+
+def _rejections(no):
+    """ZK / ZL Advice part lines for invoice `no` (the ₹500 handling-charge line left out), plus rejections that are
+    known only from a TAFE payment (no Advice read yet)."""
+    from ..grin.services.norm import inv_key
+    key = inv_key(no)
+    try:
+        lines = rows("SELECT l.doc_no, l.doc_type, l.seq, l.plant, l.part, l.part_desc, l.qty, l.bill_rate, l.basic, l.net, "
+                     "l.reason, l.rej_doc, d.doc_date FROM gp_dc_lines l LEFT JOIN gp_dc_docs d "
+                     "ON d.doc_no=l.doc_no AND d.doc_type=l.doc_type "
+                     "WHERE l.inv_key=? AND (l.doc_type IN ('ZK','ZL') OR l.kind='Rejection') ORDER BY d.doc_date, l.doc_no, l.seq",
+                     (key,))
+    except Exception:
+        return []
+    per_doc = defaultdict(int)
+    for r in lines:
+        per_doc[r["doc_no"]] += 1
+    out, seen = [], set()
+    for r in lines:
+        desc = (r.get("part_desc") or "").upper()
+        handling = "HANDLING" in desc or (per_doc[r["doc_no"]] > 1 and abs((r.get("basic") or 0) - 500) < 0.01)
+        seen.add(str(r["doc_no"]).lstrip("0"))
+        if handling or not r.get("part"):
+            if not r.get("part") and per_doc[r["doc_no"]] == 1:   # Advice without a part table: show the amount only
+                out.append(dict(r, qty=None, note="no part line in the Advice"))
+            continue
+        out.append(dict(r))
+    try:
+        for p in rows("SELECT ref_doc, pv, pv_date, debit FROM gp_pay_lines WHERE doc_type IN ('ZK','ZL') AND inv_key=? "
+                      "AND debit > 0", (key,)):
+            if str(p["ref_doc"]).lstrip("0") not in seen:
+                out.append(dict(doc_no=p["ref_doc"], doc_type="ZK", doc_date=p["pv_date"], net=p["debit"], qty=None,
+                                note=f"known only from payment {p['pv']} - Advice not read yet"))
+    except Exception:
+        pass
     return out
 
 
