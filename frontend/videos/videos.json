@@ -5,12 +5,70 @@
       "title": "Send a CHEP transfer to LEAP",
       "src": "/videos/chep.mp4",
       "chapters": [
-        [0, "Upload the day's packing list (Create tab)"],
-        [15, "LEAP tab: pick the template and press Upload to LEAP"],
-        [45, "Check what LEAP read: ALL / CLEAN / ERROR, then give your OK"],
-        [60, "Hub submits in LEAP - just wait"],
-        [235, "LEAP processes the transfer (My Jobs Tracker)"],
-        [340, "Download 'Pending inwards at C2' and check every invoice"]
+        [
+          0,
+          "Upload the day's packing list (Create tab)"
+        ],
+        [
+          15,
+          "LEAP tab: pick the template and press Upload to LEAP"
+        ],
+        [
+          45,
+          "Check what LEAP read: ALL / CLEAN / ERROR, then give your OK"
+        ],
+        [
+          60,
+          "Hub submits in LEAP - just wait"
+        ],
+        [
+          235,
+          "LEAP processes the transfer (My Jobs Tracker)"
+        ],
+        [
+          340,
+          "Download 'Pending inwards at C2' and check every invoice"
+        ]
+      ]
+    }
+  ],
+  "dqms": [
+    {
+      "title": "Make the DQMS upload file and upload it on TAFE Channel",
+      "src": "/videos/dqms.mp4",
+      "chapters": [
+        [
+          0,
+          "Open Process Upload from the hub"
+        ],
+        [
+          6,
+          "Press Start fresh"
+        ],
+        [
+          24,
+          "Drop the invoice PDFs, DR PDFs and today's DQMS Batch Details report"
+        ],
+        [
+          36,
+          "Check the lines - pick a reason for any qty gap"
+        ],
+        [
+          48,
+          "Download template (.csv)"
+        ],
+        [
+          60,
+          "TAFE Channel: DR List > Upload Invoice, choose the file"
+        ],
+        [
+          84,
+          "Press Upload"
+        ],
+        [
+          96,
+          "Done - 'File is uploaded successfully'"
+        ]
       ]
     }
   ]
