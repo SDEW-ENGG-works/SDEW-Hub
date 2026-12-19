@@ -60,7 +60,7 @@ async function loadBillLines(offset) {
             <tr>
                 <td>${esc(l.voucher)}</td><td>${shortDate(l.inv_date)}</td><td>${esc(l.order_no)}</td>
                 <td><b>${esc(l.part)}</b></td><td class="wrap">${esc(l.descr)}</td><td>${esc(l.hsn)}</td>
-                <td class="num">${inr(l.gst, 0)}</td><td class="num">${qty(l.qty)}</td><td class="num">${inr(l.rate)}</td>
+                <td class="num">${inr(l.gst, 0)}</td><td class="num"${l.rej_qty > 0 ? ` title="${qty(l.billed_qty)} billed, ${qty(l.rej_qty)} rejected by TAFE"` : ''}>${qty(l.qty)}${l.rej_qty > 0 ? `<div class="stat-sub">of ${qty(l.billed_qty)}</div>` : ''}</td><td class="num">${inr(l.rate)}</td>
                 <td class="num">${inr(l.old_rate)}</td><td class="num ${ovr.has(l.part) ? 'yellow' : ''}">${inr(l.new_rate)}</td>
                 <td class="num">${inr(l.diff)}</td><td class="num strong">${inr(l.value)}</td>
                 <td>${esc(l.grn_no)}</td><td>${dmy(l.grn_date)}</td>

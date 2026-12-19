@@ -20,6 +20,7 @@ from ..db import get_db, rows
 from .defaults import SHORT_TERM_PREFIXES, load_settings
 from .norm import fy_suffix, lead_number, part_key
 from .po_parser import price_on
+from ...grin.services.norm import inv_key
 
 
 def _dmy(iso):
@@ -128,6 +129,9 @@ def run(params=None):
             match[i] = c[0]
             used.add(id(c[0]))
             typed[i] = c[0]["inv"]
+
+    rej_dn, dn_unread = _debit_note_rejections()
+    rej_left = dict(rej_dn)                     # consumed line by line (an invoice can repeat a part)
 
     # ---- pricing + category -----------------------------------------------
     out = []
@@ -239,8 +243,28 @@ def run(params=None):
             notes.append(f"TAFE typed invoice as '{typed[i]}'")
         if g and g["grin_qty"] != r["qty"]:
             notes.append(f"GRIN qty {g['grin_qty']:g} vs billed {r['qty']:g}")
-        if g and (g["rejected_qty"] or 0) > 0:
-            notes.append(f"Rejected {g['rejected_qty']:g}")
+        # rejected pieces are not claimed (same rule as the bills made by hand): claim qty =
+        # billed - rejected at GRIN - rejected later by TAFE debit note (ZK / ZL Advice)
+        billed = r["qty"] or 0
+        rej_g = min(float(g["rejected_qty"] or 0), billed) if g else 0.0
+        rk = (inv_key(r["voucher"]), part_key(src_part_of(r)))
+        rk2 = (rk[0], part)
+        k_dn = next((k for k in (rk, rk2) if rej_left.get(k, (0,))[0] > 0), None)
+        rej_d = min(rej_left[k_dn][0], billed - rej_g) if k_dn else 0.0
+        dn_docs = rej_left[k_dn][1] if k_dn else []
+        if k_dn:
+            rej_left[k_dn] = (rej_left[k_dn][0] - rej_d, dn_docs)
+        claim = round(billed - rej_g - rej_d, 3)
+        if rej_g > 0:
+            notes.append(f"Rejected {rej_g:g} at GRIN")
+        if rej_d > 0:
+            notes.append(f"Rejected {rej_d:g} by TAFE debit note ({', '.join(dn_docs)})")
+        if rej_g > 0 or rej_d > 0:
+            notes.append(f"{billed:g} billed, {rej_g + rej_d:g} rejected, {claim:g} claimed")
+        unread = dn_unread.get(rk[0])
+        if unread:
+            notes.append(f"CHECK: TAFE debit note {', '.join(unread[1])} of Rs {unread[0]:,.2f} on this invoice - "
+                         "part and qty not read yet (fetch the debit notes on GRIN & Payments)")
         if r.get("tally_part"):
             notes.append(f"Tally part {r['tally_part']} corrected to {part} (Settings)")
         if variant_of:
@@ -292,17 +316,19 @@ def run(params=None):
             if rp:
                 cat, reason = "Rate pending", f"PO {rp}: revised rate not received from TAFE" + ("" if grn else "; no GRN yet")
                 new = diff = None
-        src_part = r.get("tally_part") or r["part"]          # the sales line's own key (Tally part number)
+        if claim <= 0 and cat not in ("Excluded",):
+            cat, reason = "Excluded", "All rejected by TAFE"
+        src_part = src_part_of(r)                            # the sales line's own key (Tally part number)
         sb = billed_before.get((r["voucher"], src_part, r["seq"]))
         if sb and cat != "Excluded":
             cat, reason = "Already billed", (f"On supplementary bill {sb['ref'] or ''}"
                                              + (f" of {_dmy(sb['bill_date'])}" if sb.get("bill_date") else "")).strip()
         # a value is only shown for lines that can still be claimed (Bill, GRN pending, old-date invoices)
-        value = round(diff * r["qty"], 2) if diff is not None and cat not in ("Excluded", "Already billed") else None
+        value = round(diff * claim, 2) if diff is not None and cat not in ("Excluded", "Already billed") else None
         out.append(dict(plant=p["code"], cat=cat, reason=reason, voucher=r["voucher"], seq=r["seq"], src_part=src_part, inv_date=r["inv_date"],
                         party=r["party"], order_no=on, po_no=po, order_due=r["order_due"], part=part,
                         descr=(it["descr"] if it else r["descr"]) or r["descr"], hsn=r["hsn"], gst=r["gst"],
-                        qty=r["qty"], rate=rate, old_rate=old, new_rate=new, diff=diff, value=value,
+                        qty=claim, billed_qty=billed, rej_qty=round(rej_g + rej_d, 3), rate=rate, old_rate=old, new_rate=new, diff=diff, value=value,
                         grn_no=grn, grn_date=gdate, status=status, notes="; ".join(notes), old_src=old_src))
 
     # ---- save the run --------------------------------------------------------
@@ -321,6 +347,47 @@ def run(params=None):
                         [(run_id, *[o[c] for c in cols]) for o in out])
     con.commit()
     return dict(run_id=run_id, summary=summary)
+
+
+def src_part_of(r):
+    return r.get("tally_part") or r["part"]
+
+
+def _debit_note_rejections():
+    """TAFE rejections after GRIN, from the ZK / ZL Advices read on GRIN & Payments:
+    {(invoice key, part): (qty, [advice nos])}, the Rs 500 handling-charge line left out; and the debit notes known
+    only from a payment (Advice not read, so part and qty unknown): {invoice key: (amount, [doc nos])}."""
+    rej, seen = {}, set()
+    try:
+        lines = rows("SELECT doc_no, part, part_desc, qty, basic, inv_key FROM gp_dc_lines "
+                     "WHERE doc_type IN ('ZK','ZL') OR kind='Rejection'")
+    except Exception:  # noqa: BLE001
+        lines = []
+    per_doc = defaultdict(int)
+    for l in lines:
+        per_doc[l["doc_no"]] += 1
+    for l in lines:
+        seen.add(str(l["doc_no"]).lstrip("0"))
+        desc = (l["part_desc"] or "").upper()
+        if not l["part"] or not l["qty"] or "HANDLING" in desc or (
+                per_doc[l["doc_no"]] > 1 and abs((l["basic"] or 0) - 500) < 0.01):
+            continue
+        k = (inv_key(l["inv_key"]), part_key(l["part"]))
+        q, docs = rej.get(k, (0.0, []))
+        doc = str(l["doc_no"]).lstrip("0")
+        rej[k] = (q + float(l["qty"]), docs + ([doc] if doc not in docs else []))
+    unread = {}
+    try:
+        for p in rows("SELECT ref_doc, inv_key, debit FROM gp_pay_lines WHERE doc_type IN ('ZK','ZL') AND debit > 0"):
+            doc = str(p["ref_doc"] or "").lstrip("0")
+            if doc and doc not in seen:
+                k = inv_key(p["inv_key"])
+                a, docs = unread.get(k, (0.0, []))
+                if doc not in docs:
+                    unread[k] = (a + float(p["debit"] or 0), docs + [doc])
+    except Exception:  # noqa: BLE001
+        pass
+    return rej, unread
 
 
 def summarize(lines):

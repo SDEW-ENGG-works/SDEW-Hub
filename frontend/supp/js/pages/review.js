@@ -44,7 +44,7 @@ async function loadReview(offset = 0) {
         tbody.innerHTML = d.lines.length ? d.lines.map(l => `
             <tr><td><b>${esc(l.plant)}</b></td><td>${catBadge(l.cat)}</td><td class="wrap">${esc(l.reason)}</td>
             <td>${esc(l.voucher)}</td><td>${shortDate(l.inv_date)}</td><td>${esc(l.po_no)}</td><td><b>${esc(l.part)}</b></td>
-            <td class="wrap">${esc(l.descr)}</td><td class="num">${qty(l.qty)}</td><td class="num">${inr(l.rate)}</td>
+            <td class="wrap">${esc(l.descr)}</td><td class="num">${qty(l.qty)}${l.rej_qty > 0 ? `<div class="stat-sub">of ${qty(l.billed_qty)}</div>` : ''}</td><td class="num">${inr(l.rate)}</td>
             <td class="num">${inr(l.old_rate)}</td><td class="num">${inr(l.new_rate)}</td><td class="num strong">${inr(l.value)}</td>
             <td>${esc(l.grn_no)}</td><td class="wrap stat-sub">${esc(l.notes)}</td></tr>`).join('')
             : `<tr><td colspan="15" class="muted-cell">Nothing here</td></tr>`;
