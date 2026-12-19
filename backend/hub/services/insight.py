@@ -389,10 +389,11 @@ def invoice_trail(no):
     out["steps"].append(dict(key="grin", title="GRIN (TAFE goods receipt)", ok=bool(grin), rows=grin,
                              note=(
                                  f"accepted at GRIN, but {_q(sum(by_part.values()))} pcs rejected later by TAFE debit note "
-                                 "- see below" if by_part else "") if grin else "no GRIN yet"))
+                                 "- see below" if by_part else
+                                 "accepted at GRIN; TAFE has a debit note on this invoice whose qty is not read yet - see below"
+                                 if rej else "") if grin else "no GRIN yet"))
     out["steps"].append(dict(key="rejection", title="Rejections (TAFE debit note / ZK Advice)", ok=not rej, warn=bool(rej),
-                             rows=rej, note=(f"{len(rej)} debit note line(s), {_q(sum(by_part.values()))} pcs rejected"
-                                             if rej else "no rejection debit note for this invoice")))
+                             rows=rej, note=(_rej_note(rej, by_part) if rej else "no rejection debit note for this invoice")))
 
     bill = _latest_bill()
     bl = rows("SELECT plant, cat, reason, part, qty, rate, old_rate, new_rate, diff, value, po_no, grn_no, status, notes "
@@ -405,6 +406,18 @@ def invoice_trail(no):
                                                 f"{str(bill.get('created_at') or '')[:10]})" if bill else "no bill calculated")))
     out["found"] = any(s["rows"] or s.get("invoice") for s in out["steps"])
     return out
+
+
+def _rej_note(rej, by_part):
+    unread = [r for r in rej if r.get("qty") is None]
+    n = f"{len(rej)} debit note line(s)"
+    if by_part:
+        n += f", {_q(sum(by_part.values()))} pcs rejected"
+    if unread:
+        amt = sum(float(r.get("net") or 0) for r in unread)
+        n += (f"{',' if by_part else ':'} ₹{amt:,.2f} debited by TAFE, but which part and how many pcs is not known yet - "
+              "the debit note (Advice) is not read into the hub. Fetch the debit notes on GRIN & Payments to see it.")
+    return n
 
 
 def _q(x):
