@@ -1,0 +1,17 @@
+{
+  "_how": "Help videos shown by the 'How to' button in each app's top bar. Key = app (chep, supp, grin, drinv, drs, dc, pay, dqms, pocheck, ssew, fixtures, today, find...). Put the .mp4 in this folder (1600 px wide, no sound needed, under ~20 MB). chapters = [seconds, step text].",
+  "chep": [
+    {
+      "title": "Send a CHEP transfer to LEAP",
+      "src": "/videos/chep.mp4",
+      "chapters": [
+        [0, "Upload the day's packing list (Create tab)"],
+        [15, "LEAP tab: pick the template and press Upload to LEAP"],
+        [45, "Check what LEAP read: ALL / CLEAN / ERROR, then give your OK"],
+        [60, "Hub submits in LEAP - just wait"],
+        [235, "LEAP processes the transfer (My Jobs Tracker)"],
+        [340, "Download 'Pending inwards at C2' and check every invoice"]
+      ]
+    }
+  ]
+}

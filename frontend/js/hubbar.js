@@ -74,9 +74,11 @@
                 <span>Home</span></a>
             <span class="hub-appbar-title">${a ? `<span class="hub-app-ic sm" style="--c:${a[3]}">${a[4]}</span>${a[2]}` : 'SDEW Hub'}</span>
             <span class="hub-spacer"></span>
+            <span id="hub-help-slot"></span>
             <img class="hub-appbar-logo" src="/assets/sdew-logo.jpg" alt="Sri Durga Engg. Works">
             ${userBits}
         </div>`;
+        helpButton();
         bar.querySelector('#hub-back').addEventListener('click', e => {
             if (here === 'hub') { e.preventDefault(); location.hash = ''; }
         });
@@ -107,6 +109,114 @@
         document.body.appendChild(f);
     }
 
+    // ---------- "How to" videos: a button in the app bar opens a player with the steps beside it
+    // (list in /videos/videos.json - add an app's video there and the button shows up on that app)
+    let VIDEOS = null;
+    const helpKey = () => { const a = current(); return a ? a[0] : here; };
+    const fmtT = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    const seenVid = src => { try { return (JSON.parse(localStorage.getItem('hub-vid-seen') || '[]')).includes(src); } catch (e) { return true; } };
+    function markVid(src) {
+        try { const v = JSON.parse(localStorage.getItem('hub-vid-seen') || '[]'); if (!v.includes(src)) { v.push(src); localStorage.setItem('hub-vid-seen', JSON.stringify(v)); } } catch (e) { /* ignore */ }
+    }
+    function helpButton() {
+        const slot = bar.querySelector('#hub-help-slot');
+        if (!slot || !VIDEOS) return;
+        const list = VIDEOS[helpKey()] || [];
+        if (!list.length) { slot.innerHTML = ''; return; }
+        const fresh = list.some(v => !seenVid(v.src));
+        slot.innerHTML = `<button class="hub-help-btn" type="button" title="Watch how to use this app">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
+            <span>How to use</span>${list.length > 1 ? `<b class="hub-help-n">${list.length}</b>` : ''}${fresh ? '<i class="hub-help-dot"></i>' : ''}</button>`;
+        slot.querySelector('button').addEventListener('click', () => openHelp(list, 0));
+    }
+    function helpStyle() {
+        if (document.getElementById('hub-help-css')) return;
+        const st = document.createElement('style');
+        st.id = 'hub-help-css';
+        st.textContent = `
+            .hub-help-btn{position:relative;display:inline-flex;align-items:center;gap:.4rem;margin-right:.9rem;padding:.42rem .85rem;
+                border:1px solid #c7d2fe;border-radius:999px;background:#eef2ff;color:#3730a3;font:600 .82rem Inter,system-ui,sans-serif;cursor:pointer}
+            .hub-help-btn:hover{background:#e0e7ff;border-color:#a5b4fc}
+            .hub-help-n{background:#4f46e5;color:#fff;border-radius:999px;padding:0 .4rem;font-size:.7rem}
+            .hub-help-dot{position:absolute;top:-2px;right:-2px;width:10px;height:10px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 2px #fff;animation:hubpulse 1.6s infinite}
+            @keyframes hubpulse{0%{box-shadow:0 0 0 2px #fff,0 0 0 2px rgba(239,68,68,.5)}100%{box-shadow:0 0 0 2px #fff,0 0 0 10px rgba(239,68,68,0)}}
+            #hub-help{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:2vh 2vw}
+            #hub-help .hv{background:#fff;border-radius:14px;width:min(1280px,100%);max-height:96vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.35);font-family:Inter,system-ui,sans-serif}
+            #hub-help .hv-top{display:flex;align-items:center;gap:.8rem;padding:.8rem 1.1rem;border-bottom:1px solid #e2e8f0}
+            #hub-help .hv-top h3{margin:0;font-size:1rem;color:#0f172a;flex:1}
+            #hub-help .hv-tabs{display:flex;gap:.35rem;flex-wrap:wrap}
+            #hub-help .hv-tabs button,#hub-help .hv-speed button{border:1px solid #e2e8f0;background:#fff;border-radius:8px;padding:.3rem .6rem;font:500 .78rem Inter,sans-serif;cursor:pointer;color:#334155}
+            #hub-help .hv-tabs button.on,#hub-help .hv-speed button.on{background:#0f172a;color:#fff;border-color:#0f172a}
+            #hub-help .hv-x{border:0;background:#f1f5f9;border-radius:8px;width:34px;height:34px;font-size:1.2rem;cursor:pointer;color:#334155}
+            #hub-help .hv-body{display:grid;grid-template-columns:minmax(0,1fr) 300px;min-height:0;flex:1}
+            #hub-help video{width:100%;max-height:calc(96vh - 60px);background:#0f172a;display:block}
+            #hub-help .hv-side{border-left:1px solid #e2e8f0;display:flex;flex-direction:column;min-height:0}
+            #hub-help .hv-side h4{margin:0;padding:.85rem 1rem .4rem;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:#64748b}
+            #hub-help ol{list-style:none;margin:0;padding:0 .5rem .5rem;overflow:auto;flex:1}
+            #hub-help li{display:flex;gap:.6rem;align-items:flex-start;padding:.6rem .6rem;border-radius:9px;cursor:pointer;font-size:.86rem;line-height:1.35;color:#334155}
+            #hub-help li:hover{background:#f8fafc}
+            #hub-help li.on{background:#eef2ff;color:#1e1b4b;font-weight:600}
+            #hub-help li .no{flex:none;width:22px;height:22px;border-radius:50%;background:#e2e8f0;color:#334155;font:700 .72rem/22px Inter,sans-serif;text-align:center}
+            #hub-help li.on .no{background:#4f46e5;color:#fff}
+            #hub-help li.done .no{background:#16a34a;color:#fff}
+            #hub-help li .t{margin-left:auto;font:500 .74rem ui-monospace,monospace;color:#94a3b8}
+            #hub-help .hv-speed{display:flex;align-items:center;gap:.35rem;padding:.7rem 1rem;border-top:1px solid #e2e8f0;font-size:.78rem;color:#64748b}
+            @media (max-width:860px){#hub-help .hv-body{grid-template-columns:1fr}#hub-help .hv-side{border-left:0;border-top:1px solid #e2e8f0;max-height:34vh}}
+            @media print{.hub-help-btn,#hub-help{display:none!important}}`;
+        document.head.appendChild(st);
+    }
+    function openHelp(list, i) {
+        document.getElementById('hub-help')?.remove();
+        const v = list[i], ch = v.chapters || [];
+        const posKey = 'hub-vid-pos:' + v.src;
+        const ov = document.createElement('div');
+        ov.id = 'hub-help';
+        ov.innerHTML = `<div class="hv" role="dialog" aria-modal="true" aria-label="${esc(v.title)}">
+            <div class="hv-top"><h3>${esc(v.title)}</h3>
+                ${list.length > 1 ? `<div class="hv-tabs">${list.map((x, j) => `<button data-j="${j}" class="${j === i ? 'on' : ''}">${esc(x.title)}</button>`).join('')}</div>` : ''}
+                <button class="hv-x" title="Close (Esc)">×</button></div>
+            <div class="hv-body">
+                <video src="${esc(v.src)}" controls playsinline preload="metadata"></video>
+                <div class="hv-side"><h4>Steps · click to jump</h4>
+                    <ol>${ch.map((c, j) => `<li data-t="${c[0]}"><span class="no">${j + 1}</span><span>${esc(c[1])}</span><span class="t">${fmtT(c[0])}</span></li>`).join('') || '<li>Watch the video</li>'}</ol>
+                    <div class="hv-speed">Speed ${[1, 1.5, 2].map(r => `<button data-r="${r}" class="${r === 1 ? 'on' : ''}">${r}×</button>`).join('')}</div>
+                </div></div></div>`;
+        document.body.appendChild(ov);
+        const vid = ov.querySelector('video'), lis = [...ov.querySelectorAll('li[data-t]')];
+        const close = () => { try { localStorage.setItem(posKey, vid.ended ? '0' : String(vid.currentTime)); } catch (e) { /* ignore */ } ov.remove(); document.removeEventListener('keydown', onKey); };
+        const onKey = e => { if (e.key === 'Escape') close(); };
+        document.addEventListener('keydown', onKey);
+        ov.addEventListener('click', e => { if (e.target === ov) close(); });
+        ov.querySelector('.hv-x').addEventListener('click', close);
+        ov.querySelectorAll('.hv-tabs button').forEach(b => b.addEventListener('click', () => { close(); openHelp(list, +b.dataset.j); }));
+        ov.querySelectorAll('.hv-speed button').forEach(b => b.addEventListener('click', () => {
+            vid.playbackRate = +b.dataset.r;
+            ov.querySelectorAll('.hv-speed button').forEach(x => x.classList.toggle('on', x === b));
+        }));
+        lis.forEach(li => li.addEventListener('click', () => { vid.currentTime = +li.dataset.t; vid.play().catch(() => { }); }));
+        vid.addEventListener('timeupdate', () => {
+            const t = vid.currentTime;
+            let cur = -1;
+            lis.forEach((li, j) => { if (t >= +li.dataset.t) cur = j; });
+            lis.forEach((li, j) => { li.classList.toggle('on', j === cur); li.classList.toggle('done', j < cur); });
+        });
+        vid.addEventListener('loadedmetadata', () => {
+            const at = parseFloat(localStorage.getItem(posKey) || '0');
+            if (at > 5 && at < vid.duration - 5) vid.currentTime = at;     // carry on where you stopped
+        });
+        vid.addEventListener('ended', () => { try { localStorage.setItem(posKey, '0'); } catch (e) { /* ignore */ } });
+        markVid(v.src);
+        helpButton();
+        vid.play().catch(() => { });
+    }
+    function loadVideos() {
+        fetch('/videos/videos.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(d => {
+            VIDEOS = d || {};
+            helpStyle();
+            helpButton();
+        }).catch(() => { });
+    }
+
     let authInfo = null;
     function showOut() {
         if (authInfo && authInfo.login) document.querySelectorAll('#hub-out').forEach(b => { b.style.display = ''; });
@@ -123,6 +233,7 @@
         }
         document.body.insertBefore(bar, document.body.firstChild);
         tivorFooter();
+        loadVideos();
         if (here === 'hub') document.body.insertBefore(home, document.body.firstChild);
         layout();
         window.addEventListener('hashchange', layout);

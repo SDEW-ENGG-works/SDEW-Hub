@@ -1,5 +1,6 @@
 """WSGI app for Vercel (also runs anywhere WSGI runs). Same pages and /api routes as local_server.py."""
 import mimetypes
+import re
 import os
 
 from . import auth, config, security
@@ -8,6 +9,33 @@ from .http import Request, dispatch
 
 LONG_CACHE = "public, max-age=31536000, immutable"
 NO_CACHE = "no-store, no-cache, must-revalidate, max-age=0"
+
+
+VIDEO_CHUNK = 3 * 1024 * 1024        # a Vercel function answer must stay under 4.5 MB: videos go in parts
+
+
+def _video(path, rng):
+    """Help videos (/videos/*.mp4): answered in parts (HTTP Range), as browsers ask for video anyway."""
+    rel = path.lstrip("/")
+    full = os.path.normpath(os.path.join(config.FRONTEND_DIR, rel))
+    if not full.startswith(os.path.normpath(config.FRONTEND_DIR) + os.sep) or not os.path.isfile(full):
+        return None
+    size = os.path.getsize(full)
+    start, end = 0, size - 1
+    m = re.match(r"bytes=(\d*)-(\d*)", rng or "")
+    if m and (m.group(1) or m.group(2)):
+        if m.group(1):
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) else size - 1
+        else:                                    # bytes=-N: the last N bytes
+            start = max(0, size - int(m.group(2)))
+    if start >= size:
+        return "416", b"", size, start, end
+    end = min(end, size - 1, start + VIDEO_CHUNK - 1)
+    with open(full, "rb") as fh:
+        fh.seek(start)
+        body = fh.read(end - start + 1)
+    return ("206" if (rng or size > VIDEO_CHUNK) else "200"), body, size, start, end
 
 
 def _static(path):
@@ -92,6 +120,20 @@ def _app(environ, start_response):
         start_response("200 OK", [("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(html))),
                                   ("Cache-Control", "no-cache")])
         return [html]
+
+    if path.startswith("/videos/") and path.endswith(".mp4"):
+        v = _video(path, environ.get("HTTP_RANGE"))
+        if v:
+            code, body, size, start, end = v
+            if code == "416":
+                start_response("416 Range Not Satisfiable", [("Content-Range", f"bytes */{size}"), ("Content-Length", "0")])
+                return [b""]
+            hd = [("Content-Type", "video/mp4"), ("Accept-Ranges", "bytes"), ("Content-Length", str(len(body))),
+                  ("Cache-Control", "private, max-age=86400")]
+            if code == "206":
+                hd.append(("Content-Range", f"bytes {start}-{end}/{size}"))
+            start_response("206 Partial Content" if code == "206" else "200 OK", hd)
+            return [body]
 
     found = _static(path)
     if not found:
