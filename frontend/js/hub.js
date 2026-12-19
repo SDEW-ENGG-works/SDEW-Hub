@@ -285,11 +285,15 @@ async function openInvoice(no) {
                 `<a class="btn btn-outline btn-sm" href="/dqms/">Open Process Upload</a>`;
         } else if (s.key === 'grin') inner = table([['grin_no', 'GRIN'], [r => esc(dmy(r.grin_date)), 'Date'], ['plant', 'Plant'], [r => refLink(r.po_no), 'PO'],
             [r => refLink(r.part_no), 'Part', 'mono'], [r => qty(r.grin_qty), 'GRIN qty', 'num'], [r => qty(r.accepted_qty), 'Accepted', 'num'],
-            [r => qty(r.rejected_qty), 'Rejected', 'num'], [r => inr(r.part_rate), 'Rate', 'num']], s.rows);
+            [r => qty(r.rejected_qty), 'Rejected at GRIN', 'num'], [r => r.debit_rej ? `<b style="color:var(--danger,#c0392b)">${qty(r.debit_rej)}</b>` : '0', 'Rejected later (debit note)', 'num'],
+            [r => r.debit_rej ? `<b>${qty(r.net_accepted)}</b>` : qty(r.net_accepted ?? r.accepted_qty), 'Net accepted', 'num'], [r => inr(r.part_rate), 'Rate', 'num']], s.rows);
+        else if (s.key === 'rejection') inner = table([['doc_no', 'ZK Advice / Doc No'], [r => esc(dmy(r.doc_date)), 'Date'], ['plant', 'Plant'],
+            [r => r.part ? refLink(r.part) : '', 'Part', 'mono'], [r => r.qty == null ? '' : qty(r.qty), 'Rejected qty', 'num'], [r => r.bill_rate ? inr(r.bill_rate) : '', 'Rate', 'num'],
+            [r => r.net ? inr(r.net) : '', 'Debit (incl. GST)', 'num'], ['reason', 'Reason'], ['rej_doc', 'Rejection Doc No'], ['note', 'Note']], s.rows);
         else if (s.key === 'bill') inner = table([['plant', 'Plant'], ['cat', 'Category'], [r => refLink(r.part), 'Part', 'mono'], [r => qty(r.qty), 'Qty', 'num'],
             [r => inr(r.rate), 'Billed', 'num'], [r => inr(r.old_rate), 'Existing', 'num'], [r => inr(r.new_rate), 'Reversed', 'num'],
             [r => inr(r.value), 'Value', 'num'], ['reason', 'Reason'], ['notes', 'Notes']], s.rows);
-        return `<div class="trail-step ${s.ok ? 'ok' : 'no'}"><span class="trail-dot"></span>
+        return `<div class="trail-step ${s.warn ? 'warn' : s.ok ? 'ok' : 'no'}"><span class="trail-dot"></span>
             <div class="trail-title">${esc(s.title)}</div>${s.note ? `<div class="trail-note">${esc(s.note)}</div>` : ''}${inner}</div>`;
     }).join('');
     const party = (S.tally.rows[0] || {}).party || '';

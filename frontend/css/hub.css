@@ -118,6 +118,7 @@
     border: 2px solid var(--line-strong); }
 .trail-step.ok .trail-dot { background: var(--success); border-color: var(--success); }
 .trail-step.no .trail-dot { background: var(--warning-soft); border-color: var(--warning); }
+.trail-step.warn .trail-dot { background: var(--danger, #c0392b); border-color: var(--danger, #c0392b); }
 .trail-title { font-weight: 600; font-size: 0.88rem; color: var(--ink); }
 .trail-note { font-size: 0.78rem; color: var(--muted); margin: 0.1rem 0 0.4rem; }
 .trail-step .table-wrapper { margin-top: 0.3rem; }
