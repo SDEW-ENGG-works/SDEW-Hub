@@ -29,6 +29,9 @@ def _now():
     return datetime.now().isoformat(timespec="seconds")
 
 
+from .service import MANUAL
+
+
 def _n(v):
     try:
         f = float(v)
@@ -63,6 +66,9 @@ def _build(tafe, drafts, done=frozenset()):
     for r in drafts:
         if r["dr_no"] in out and out[r["dr_no"]]["source"] == "tafe":
             continue
+        if str(r.get("dr_no") or "").upper().startswith(MANUAL):
+            continue            # a manual invoice (MAN..) has no DR: nothing to print
+
         d = out.setdefault(r["dr_no"], dict(dr_no=r["dr_no"], plant=r.get("plant") or "",
                                             issue_date=(r.get("created_at") or "")[:10], issue_time="", departure=None,
                                             arrival=None, dep_at="", arr_at="", statuses=[], open=False, lines=[],
@@ -148,7 +154,7 @@ def _window(since, until):
         out.sort(key=lambda d: (d["issue_date"] or "", d["dr_no"]), reverse=True)
         fetched = (rows("SELECT MAX(fetched_at) t FROM tafe_drs") or [{}])[0].get("t")
         return dict(drs=out, fetched=fetched)
-    return cached("drinv.drcopies", ("tafe_drs", "drinv_drafts"), make, extra=f"{since}|{until}|v3")
+    return cached("drinv.drcopies", ("tafe_drs", "drinv_drafts"), make, extra=f"{since}|{until}|v4")
 
 
 def listing(since="", until=""):

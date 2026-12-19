@@ -59,7 +59,7 @@ function renderDrCopies() {
         <th>DR no</th><th>Issued</th><th>Plant</th><th>Parts</th><th>Status</th><th>Invoice</th><th>Printed</th><th></th></tr></thead><tbody>`
         + (list2.map(d => `<tr class="${d.printed_at ? 'stk-done' : ''}">
         <td><input type="checkbox" ${DRC.ticked.has(d.dr_no) ? 'checked' : ''} onchange="drcTick('${esc(d.dr_no)}',this.checked)"></td>
-        <td><b>${esc(d.dr_no)}</b>${d.source === 'upload' ? `<div class="di-small">${/^MAN/i.test(d.dr_no) ? 'manual DR (filled from the invoice)' : 'from the uploaded DR'}</div>` : ''}</td>
+        <td><b>${esc(d.dr_no)}</b>${d.source === 'upload' ? `<div class="di-small">from the uploaded DR</div>` : ''}</td>
         <td style="white-space:nowrap">${dmy(d.issue_date || '')}</td><td>${esc(d.plant)}</td><td>${lines(d)}</td>
         <td class="di-small">${esc(d.status)}</td><td>${d.sent_invoices.length ? d.sent_invoices.map(i => `<b>${esc(i.inv_no)}</b> <span class="di-small">${dmy(i.inv_date || '')} · in Tally</span>`).join('<br>') : d.invoices.map(esc).join(', ')}</td>
         <td class="di-small">${d.printed_at ? `${esc(when(d.printed_at))}<div>${esc(d.printed_by || '')}${d.prints > 1 ? ` · ${d.prints} times` : ''}</div>` : ''}</td>
