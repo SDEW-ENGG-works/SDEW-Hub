@@ -23,7 +23,7 @@ SUPPLIER = "DS1615"
 SETTING = "accounts_mail"
 DEFAULTS = {
     "to": "veeralakshmi@tafe.com, harveya@tafe.com",
-    "cc": "devi.priya@tafe.com, senthilvelan.k@tafe.com, mihirp.mehta@tafe.com, arun.k1@tafe.com, barath.c@tafe.com",
+    "cc": "devi.priya@tafe.com, senthilvelan.k@tafe.com, mihirp.mehta@tafe.com, arun.k1@tafe.com, barath.c@tafe.com, vm_sde@yahoo.com",
     "subject": "TAFE OUTSTANDING",
     "body": "Dear Sir,\n\nPlease find the attached our Outstanding details for your reference. Please do needful for bill passing",
     "signature": "Thanks&Regards\n\nS. Munuswamy\nAccounts\n\nSri Durga Engineering Works\nNo.156, 6th Cross street,\n"
